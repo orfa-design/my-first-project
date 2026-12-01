@@ -166,3 +166,6 @@ export type CalEvent = {
 };
 
 export type CalTodo = { id: string; title: string; done_at: Date | null; created_at: Date };
+
+/** Цикл: початок і кінець (null — ще триває). */
+export type CalCycle = { id: string; start_date: string; end_date: string | null; note: string | null; created_at: Date };

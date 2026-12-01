@@ -23,7 +23,12 @@ import { getShareToken, regenerateShareToken } from "./data/share";
 import {
   addTodo,
   createEvent,
+  deleteCycle,
   deleteEvent,
+  endCycle,
+  listCycles,
+  startCycle,
+  updateCycle,
   deleteTodo,
   getEvent,
   listEvents,
@@ -87,6 +92,8 @@ import {
   taskPatch,
   type ClassKind,
   type TaskStatus,
+  calCycleInput,
+  calCyclePatch,
   calEventInput,
   calEventPatch,
   calTodoInput,
@@ -173,6 +180,12 @@ const HELP = `Study Hub CLI. Використання: npm run hub -- <кома�
                                           events (з JSON-LD: name, startDate, endDate, place, address, price)
   cal poster-url <id> <url зображення>    Завантажити зображення за адресою (велике — зменшується)
   todo list | todo add "<текст>" | todo done <id> | todo undo <id> | todo delete <id>
+
+  cycle list                              Цикл (місячні): усі записи, новіші вище
+  cycle start [РРРР-ММ-ДД]                Початок (без дати — сьогодні)
+  cycle end [РРРР-ММ-ДД]                  Кінець останнього незакритого (без дати — сьогодні)
+  cycle add '<json>'                      Минулий цикл: start_date, end_date, note
+  cycle update <id> '<json>' | cycle delete <id>
 
   '<json>' можна замінити на "-" і передати JSON через stdin.
   create без --force відмовляє, якщо знайдено схожий запис (код виходу 2).`;
@@ -481,6 +494,27 @@ export async function runHubCommand(argv: string[], stdin?: string): Promise<unk
       }
       break;
     }
+
+    case "cycle":
+      switch (action) {
+        case "list":
+          return listCycles();
+        case "start":
+          return startCycle(a1 ? validDate(a1) : todayKyiv());
+        case "end":
+          return orNotFound(await endCycle(a1 ? validDate(a1) : todayKyiv()), "Незакритий цикл");
+        case "add": {
+          const c = validate(calCycleInput, readJson(a1, stdin));
+          const row = await startCycle(c.start_date, c.note ?? null);
+          return c.end_date ? endCycle(c.end_date, row.id) : row;
+        }
+        case "update":
+          return orNotFound(await updateCycle(need(a1, "id"), validate(calCyclePatch, readJson(a2, stdin))), "Цикл");
+        case "delete":
+          await deleteCycle(need(a1, "id"));
+          return { deleted: a1 };
+      }
+      break;
 
     case "todo":
       switch (action) {

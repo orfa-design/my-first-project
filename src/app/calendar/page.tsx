@@ -15,11 +15,14 @@ import {
   type Occurrence,
 } from "@/lib/calendar";
 import { daysBetween } from "@/lib/dates";
-import { listEvents, listTodos } from "@/lib/data/calendar";
+import { listCycles, listEvents, listTodos } from "@/lib/data/calendar";
 import { todayKyiv } from "@/lib/dates";
-import type { CalTodo } from "@/lib/types";
+import type { CalCycle, CalTodo } from "@/lib/types";
 import {
+  deleteCycleAction,
   deleteEventAction,
+  endCycleAction,
+  startCycleAction,
   removePosterAction,
   skipOccurrenceAction,
 } from "./actions";
@@ -54,7 +57,7 @@ export default function CalendarPage() {
 async function Calendar() {
   await connection();
   const today = todayKyiv();
-  const [events, todos] = await Promise.all([listEvents(), listTodos(today)]);
+  const [events, todos, cycles] = await Promise.all([listEvents(), listTodos(today), listCycles()]);
   const agenda = buildAgenda(events, today);
   const laterCount = agenda.later.reduce((n, d) => n + d.items.length, 0);
   const pastCount = agenda.past.reduce((n, d) => n + d.items.length, 0);
@@ -117,6 +120,8 @@ async function Calendar() {
           <p className="cal-muted cal-small">Регулярні події тут — лише найближчий повтор.</p>
         )}
       </Fold>
+
+      <Cycles cycles={cycles} today={today} />
 
       <Fold
         id="past"
@@ -279,5 +284,77 @@ function Todos({ todos }: { todos: CalTodo[] }) {
       )}
       <TodoAdd />
     </section>
+  );
+}
+
+const dayWord = (n: number) => {
+  const few = n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14);
+  return n % 10 === 1 && n % 100 !== 11 ? "день" : few ? "дні" : "днів";
+};
+
+const cycleRange = (c: CalCycle) =>
+  c.end_date ? (c.end_date === c.start_date ? dayMonthLabel(c.start_date) : rangeLabel(c.start_date, c.end_date)) : `з ${dayMonthLabel(c.start_date)}`;
+
+/** «🌸 Цикл»: окремий згорнутий блок — останні цикли, кнопки «почалися / закінчилися», історія. */
+function Cycles({ cycles, today }: { cycles: CalCycle[]; today: string }) {
+  const open = cycles.find((c) => !c.end_date);
+  const last = cycles[0];
+  const ago = last ? daysBetween(last.start_date, today) : 0;
+  const line = open
+    ? `триває · день ${daysBetween(open.start_date, today) + 1}`
+    : cycles.length
+      ? `${cycles.slice(0, 2).map(cycleRange).join(" · ")} · почалися ${ago === 0 ? "сьогодні" : `${ago} ${dayWord(ago)} тому`}`
+      : "записів ще немає";
+
+  return (
+    <Fold
+      id="cycle"
+      summary={
+        <div className="cal-cycle-head">
+          <h2>🌸 Цикл</h2>
+          <p className="cal-cycle-line">{line}</p>
+        </div>
+      }
+    >
+      <div className="cal-day cal-cycle">
+        {open ? (
+          <form action={endCycleAction.bind(null, open.id)} className="cal-cycle-form">
+            <span>Закінчилися</span>
+            <input type="date" name="date" defaultValue={today} min={open.start_date} max={today} aria-label="Дата кінця" />
+            <button className="cal-link">Зберегти</button>
+          </form>
+        ) : (
+          <form action={startCycleAction} className="cal-cycle-form">
+            <span>Почалися</span>
+            <input type="date" name="date" defaultValue={today} max={today} aria-label="Дата початку" />
+            <button className="cal-link">Зберегти</button>
+          </form>
+        )}
+        {cycles.length > 0 && (
+          <ul className="cal-cycle-list">
+            {cycles.map((c, i) => {
+              const prev = cycles[i + 1];
+              return (
+                <li key={c.id}>
+                  <div className="cal-cycle-row">
+                    <b>{cycleRange(c)}</b>
+                    <span className="cal-muted">
+                      {c.end_date ? `${daysBetween(c.start_date, c.end_date) + 1} ${dayWord(daysBetween(c.start_date, c.end_date) + 1)}` : "триває"}
+                      {prev && ` · через ${daysBetween(prev.start_date, c.start_date)} ${dayWord(daysBetween(prev.start_date, c.start_date))} після попереднього`}
+                    </span>
+                    <form action={deleteCycleAction.bind(null, c.id)}>
+                      <ConfirmButton className="cal-more-btn" message={`Видалити запис «${cycleRange(c)}»?`}>
+                        ×
+                      </ConfirmButton>
+                    </form>
+                  </div>
+                  {c.note && <p className="cal-muted cal-small-left">{c.note}</p>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </Fold>
   );
 }

@@ -232,3 +232,10 @@ export const calTodoInput = z.object({ title: z.string().trim().min(1, "Що т�
 
 export type CalEventInput = z.infer<typeof calEventInput>;
 export type CalEventPatch = z.infer<typeof calEventPatch>;
+
+export const calCycleInput = z.object({
+  start_date: calDate,
+  end_date: isoDate,
+  note: optionalText,
+}).refine((c) => !c.end_date || c.end_date >= c.start_date, { message: "Кінець не може бути раніше за початок", path: ["end_date"] });
+export const calCyclePatch = z.object({ start_date: calDate, end_date: isoDate, note: optionalText }).partial();
