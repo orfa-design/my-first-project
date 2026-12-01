@@ -1,7 +1,7 @@
 import type postgres from "postgres";
 import { db } from "../db";
 import type { CalEventInput, CalEventPatch } from "../schemas";
-import type { CalEvent, CalTodo } from "../types";
+import type { CalCycle, CalEvent, CalTodo } from "../types";
 
 // Особистий календар: події, зображення до них, справи.
 
@@ -106,4 +106,45 @@ export async function updateTodo(id: string, title: string): Promise<CalTodo | n
 
 export async function deleteTodo(id: string): Promise<void> {
   await db()`delete from cal_todos where id = ${id}`;
+}
+
+// Цикл (місячні): окремо від подій.
+
+export async function listCycles(): Promise<CalCycle[]> {
+  return db()<CalCycle[]>`select * from cal_cycles order by start_date desc`;
+}
+
+/** Початок нового циклу. */
+export async function startCycle(date: string, note: string | null = null): Promise<CalCycle> {
+  const [row] = await db()<CalCycle[]>`insert into cal_cycles (start_date, note) values (${date}, ${note}) returning *`;
+  return row;
+}
+
+/** Кінець циклу: закриває вказаний (або останній незакритий). */
+export async function endCycle(date: string, id?: string): Promise<CalCycle | null> {
+  const sql = db();
+  const [row] = id
+    ? await sql<CalCycle[]>`update cal_cycles set end_date = ${date} where id = ${id} and start_date <= ${date} returning *`
+    : await sql<CalCycle[]>`
+        update cal_cycles set end_date = ${date}
+        where id = (select id from cal_cycles where end_date is null and start_date <= ${date} order by start_date desc limit 1)
+        returning *`;
+  return row ?? null;
+}
+
+export async function updateCycle(
+  id: string,
+  patch: { start_date?: string; end_date?: string | null; note?: string | null },
+): Promise<CalCycle | null> {
+  if (!Object.keys(patch).length) {
+    const [row] = await db()<CalCycle[]>`select * from cal_cycles where id = ${id}`;
+    return row ?? null;
+  }
+  const sql = db();
+  const [row] = await sql<CalCycle[]>`update cal_cycles set ${sql(patch)} where id = ${id} returning *`;
+  return row ?? null;
+}
+
+export async function deleteCycle(id: string): Promise<void> {
+  await db()`delete from cal_cycles where id = ${id}`;
 }

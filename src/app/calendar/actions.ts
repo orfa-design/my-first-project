@@ -5,6 +5,9 @@ import { requireSession } from "@/lib/auth";
 import {
   addTodo,
   createEvent,
+  deleteCycle,
+  endCycle,
+  startCycle,
   updateEvent,
   updateTodo,
   deleteEvent,
@@ -133,5 +136,29 @@ export async function updateTodoAction(id: string, formData: FormData): Promise<
 export async function deleteTodoAction(id: string): Promise<void> {
   await requireSession();
   await deleteTodo(id);
+  refresh();
+}
+
+const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+export async function startCycleAction(formData: FormData): Promise<void> {
+  await requireSession();
+  const date = str(formData, "date");
+  if (!isDate(date)) return;
+  await startCycle(date);
+  refresh();
+}
+
+export async function endCycleAction(id: string, formData: FormData): Promise<void> {
+  await requireSession();
+  const date = str(formData, "date");
+  if (!isDate(date)) return;
+  await endCycle(date, id);
+  refresh();
+}
+
+export async function deleteCycleAction(id: string): Promise<void> {
+  await requireSession();
+  await deleteCycle(id);
   refresh();
 }

@@ -134,3 +134,18 @@
 .cal-map { justify-self: start; color: var(--soft); text-decoration: none; }
 .cal-map span { margin-left: 4px; font-size: 12px; font-weight: 600; color: var(--accent); }
 .cal-check-small { margin-top: -6px; font-size: 13px; color: var(--soft); }
+
+/* Цикл */
+.cal-cycle-head { flex: 1; min-width: 0; }
+.cal-cycle-head h2 { margin: 0; }
+.cal-cycle-line { margin: 4px 0 0; font-size: 13px; color: var(--soft); }
+.cal-fold[open] .cal-cycle-line { display: none; }
+.cal-cycle { padding-bottom: 12px; }
+.cal-cycle-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding-bottom: 10px; border-bottom: 1px dashed var(--line); font-size: 15px; }
+.cal-cycle-form input { border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 7px 10px; font: inherit; font-size: 15px; color: var(--ink); }
+.cal-cycle-list li { padding: 8px 0; }
+.cal-cycle-list li + li { border-top: 1px dashed var(--line); }
+.cal-cycle-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.cal-cycle-row b { font-weight: 600; }
+.cal-cycle-row form { margin-left: auto; }
+.cal-small-left { margin: 2px 0 0; font-size: 13px; }
