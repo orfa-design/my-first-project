@@ -1,0 +1,65 @@
+/* Новини, оформлення «Темна читалка». Усі правила під .nw. */
+.nw { --bg: #0f1115; --card: #181b22; --ink: #e8e9ee; --muted: #8b8fa3; --accent: #7c9cff;
+  position: fixed; inset: 0; z-index: 20; overflow-y: auto; background: var(--bg); color: var(--ink);
+  font-family: Inter, system-ui, -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
+.nw a { color: inherit; }
+.nw-wrap { max-width: 640px; margin: 0 auto; padding: 14px 12px 60px; }
+.nw-back { display: inline-block; margin: 4px 6px 0; font-size: 13px; color: var(--muted); text-decoration: none; }
+.nw-top { padding: 14px 6px 12px; }
+.nw-top h1 { margin: 0; font-size: 28px; font-weight: 700; }
+.nw-top p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.nw-list { list-style: none; margin: 0; padding: 0; }
+.nw-row { display: flex; gap: 14px; align-items: center; margin-bottom: 10px; padding: 12px; border-radius: 16px; background: var(--card); text-decoration: none; }
+.nw-av { flex: none; border-radius: 14px; overflow: hidden; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 20px; }
+.nw-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nw-mid { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.nw-l1 { font-weight: 600; font-size: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nw-l2 { color: var(--muted); font-size: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nw-badge { flex: none; min-width: 26px; height: 26px; border-radius: 13px; background: var(--accent); color: var(--bg); font-size: 13px; font-weight: 700; display: grid; place-items: center; padding: 0 7px; }
+.nw-badge.none { background: none; color: #5b5f70; font-weight: 400; }
+.nw-empty { color: var(--muted); text-align: center; padding: 30px 0; }
+
+.nw-manage { margin-top: 26px; padding: 12px 14px; border-radius: 16px; background: var(--card); font-size: 14px; }
+.nw-manage summary { cursor: pointer; color: var(--muted); }
+.nw-manage ul { list-style: none; margin: 10px 0 0; padding: 0; }
+.nw-manage li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid #ffffff10; }
+.nw-manage small { color: var(--muted); }
+.nw-x { background: none; border: 0; color: var(--muted); font-size: 20px; cursor: pointer; }
+.nw-add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.nw-add input { flex: 1; min-width: 0; border: 1px solid #ffffff20; border-radius: 10px; background: var(--bg); color: var(--ink); padding: 9px 12px; font: inherit; font-size: 16px; }
+.nw-add button { border: 0; border-radius: 10px; background: var(--accent); color: var(--bg); font: inherit; font-weight: 700; padding: 0 14px; cursor: pointer; }
+.nw-error { flex-basis: 100%; margin: 0; color: #ff8b8b; font-size: 13px; }
+.nw-share { margin-top: 14px; padding: 12px 14px; border-radius: 16px; background: var(--card); font-size: 13px; color: var(--muted); display: grid; gap: 8px; }
+.nw-share input { width: 100%; border: 1px solid #ffffff20; border-radius: 10px; background: var(--bg); color: var(--ink); padding: 8px 10px; font: 13px ui-monospace, monospace; }
+
+/* Стрічка */
+.nw-hd { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; margin: -14px -12px 6px; padding: 12px 14px; background: #0f1115ee; backdrop-filter: blur(8px); }
+.nw-hd > div { flex: 1; min-width: 0; }
+.nw-hd b { display: block; font-size: 17px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nw-hd small { display: block; color: var(--muted); font-size: 12px; }
+.nw-hd-back { font-size: 22px; text-decoration: none; padding: 0 4px; }
+.nw-refresh { background: none; border: 0; color: var(--muted); font-size: 20px; cursor: pointer; }
+.nw-older { display: block; text-align: center; margin: 6px 0 10px; color: var(--accent); font-size: 14px; font-weight: 600; text-decoration: none; }
+.nw-post { margin: 10px 0; border-radius: 16px; background: var(--card); overflow: hidden; }
+.nw-fwd { margin: 0; padding: 10px 14px 0; font-size: 12px; color: var(--accent); }
+.nw-photos { display: grid; gap: 2px; }
+.nw-photos.n2, .nw-photos.n4 { grid-template-columns: 1fr 1fr; }
+.nw-photos.n3 { grid-template-columns: 1fr 1fr; }
+.nw-photos.n3 a:first-child { grid-column: 1 / -1; }
+.nw-photos img { display: block; width: 100%; max-height: 520px; object-fit: cover; background: #222631; }
+.nw-photos.n2 img, .nw-photos.n3 img, .nw-photos.n4 img { height: 180px; }
+.nw-photos.n3 a:first-child img { height: 240px; }
+.nw-video { display: grid; place-items: end start; min-height: 200px; background: #222631 center / cover no-repeat; text-decoration: none; }
+.nw-video span { margin: 10px; padding: 6px 10px; border-radius: 10px; background: #000a; font-size: 13px; font-weight: 600; }
+.nw-text { padding: 12px 14px 0; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 9; -webkit-box-orient: vertical; overflow: hidden; }
+.nw-text.open { display: block; }
+.nw-text a { color: var(--accent); }
+.nw-text blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--accent); color: #c8cad6; }
+.nw-more { margin: 4px 14px 0; padding: 0; background: none; border: 0; color: var(--accent); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.nw-poll, .nw-lp { display: block; margin: 8px 14px 0; font-size: 14px; color: var(--accent); text-decoration: none; }
+.nw-poll { color: var(--ink); }
+.nw-meta { display: flex; justify-content: space-between; gap: 10px; padding: 8px 14px 12px; font-size: 12px; color: var(--muted); }
+.nw-meta a { text-decoration: none; }
+.nw-post-end { display: block; height: 1px; }
+.nw-sep { display: flex; align-items: center; gap: 10px; margin: 16px 4px 6px; color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: .08em; scroll-margin-top: 70px; }
+.nw-sep::before, .nw-sep::after { content: ""; flex: 1; height: 1px; background: #7c9cff55; }

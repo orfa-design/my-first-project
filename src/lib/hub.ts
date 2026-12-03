@@ -41,6 +41,8 @@ import {
   updateEvent,
 } from "./data/calendar";
 import { buildAgenda } from "./calendar";
+import { addChannel, getChannel, listChannels, refreshChannel, removeChannel } from "./data/news";
+import { channelUsername } from "./telegram";
 import { downloadImage, readPage } from "./page-info";
 import { todayKyiv } from "./dates";
 import type { WishItem } from "./types";
@@ -180,6 +182,11 @@ const HELP = `Study Hub CLI. Використання: npm run hub -- <кома�
                                           events (з JSON-LD: name, startDate, endDate, place, address, price)
   cal poster-url <id> <url зображення>    Завантажити зображення за адресою (велике — зменшується)
   todo list | todo add "<текст>" | todo done <id> | todo undo <id> | todo delete <id>
+
+  news list                               Новини: канали з кількістю непрочитаних (для власниці)
+  news add <t.me/назва | @назва>          Додати публічний Telegram-канал (потрібна вебверсія t.me/s/…)
+  news remove <назва> | news refresh <назва>
+  news link                               Секретне посилання для читання (/n/<ключ>)
 
   cycle list                              Цикл (місячні): усі записи, новіші вище
   cycle start [РРРР-ММ-ДД]                Початок (без дати — сьогодні)
@@ -491,6 +498,37 @@ export async function runHubCommand(argv: string[], stdin?: string): Promise<unk
         case "poster-remove":
           await removePoster(need(a1, "id"));
           return { poster: "removed" };
+      }
+      break;
+    }
+
+    case "news": {
+      const name = () => {
+        const u = channelUsername(need(a1, "канал"));
+        if (!u) throw new HubError("Очікувалось посилання t.me/назва або @назва");
+        return u;
+      };
+      switch (action) {
+        case "list":
+          return (await listChannels("owner")).map(({ username, title, unread, last_date, last_error }) => ({ username, title, unread, last_date, last_error }));
+        case "add":
+          return addChannel(name()).catch((err: Error) => {
+            throw new HubError(err.message);
+          });
+        case "remove": {
+          const ch = orNotFound(await getChannel(name()), "Канал");
+          await removeChannel(ch.id);
+          return { removed: ch.username };
+        }
+        case "refresh": {
+          const ch = orNotFound(await getChannel(name()), "Канал");
+          await refreshChannel(ch);
+          return getChannel(ch.username);
+        }
+        case "link": {
+          const token = orNotFound(await getShareToken("news"), "Посилання (застосуйте міграцію 013)");
+          return { public_path: `/n/${token}` };
+        }
       }
       break;
     }
