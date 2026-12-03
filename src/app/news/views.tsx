@@ -15,6 +15,7 @@ import { refreshChannelAction, removeChannelAction } from "./actions";
 import { AddChannel } from "./add-channel";
 import { FeedReader, PostText } from "./feed-client";
 import { SafeImg } from "./safe-img";
+import { isTelegramUrl, stripTelegramLinks, viaSite } from "@/lib/tg-image";
 import "./news.css";
 
 // Новини в оформленні «Темна читалка»: однаково для сторінки за паролем і секретного посилання.
@@ -23,6 +24,7 @@ const COLORS = ["#e5484d", "#3e63dd", "#12a594", "#f76b15", "#8e4ec6", "#d6409f"
 const colorFor = (s: string) => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 
 function Avatar({ title, url, size = 50 }: { title: string; url: string | null; size?: number }) {
+  // url — уже адреса через сайт (viaSite).
   return (
     <span className="nw-av" style={{ width: size, height: size, background: colorFor(title) }}>
       {url ? (
@@ -81,7 +83,7 @@ export async function ChannelList({ base, reader, manage, footer }: { base: stri
           {channels.map((c) => (
             <li key={c.id}>
               <Link href={`${base}/${c.username}`} className="nw-row">
-                <Avatar title={c.title ?? c.username} url={c.avatar_url} />
+                <Avatar title={c.title ?? c.username} url={viaSite(base, c.avatar_url)} />
                 <span className="nw-mid">
                   <span className="nw-l1">{c.title ?? c.username}</span>
                   <span className="nw-l2">
@@ -118,38 +120,41 @@ export async function ChannelList({ base, reader, manage, footer }: { base: stri
   );
 }
 
-function Post({ p, username }: { p: NewsPost; username: string }) {
-  const link = `https://t.me/${username}/${p.post_id}`;
+/** Пост. Жодних звернень телефона до Telegram: картинки — через сайт, посилань на t.me немає. */
+function Post({ p, base }: { p: NewsPost; base: string }) {
   return (
     <article className="nw-post" id={`p-${p.post_id}`}>
       {p.forwarded_from && <p className="nw-fwd">↪ Переслано з {p.forwarded_from}</p>}
       {p.photos.length > 0 && (
         <div className={`nw-photos n${Math.min(p.photos.length, 4)}`}>
-          {p.photos.slice(0, 4).map((src) => (
-            <a key={src} href={src} target="_blank" rel="noreferrer">
-              <SafeImg src={src} />
-            </a>
-          ))}
+          {p.photos.slice(0, 4).map((src) => {
+            const local = viaSite(base, src)!;
+            return (
+              <a key={src} href={local} target="_blank" rel="noreferrer">
+                <SafeImg src={local} />
+              </a>
+            );
+          })}
         </div>
       )}
       {p.video && (
-        <a className="nw-video" href={link} target="_blank" rel="noreferrer" style={p.video.thumb ? { backgroundImage: `url('${p.video.thumb}')` } : undefined}>
-          <span>▶ Відео{p.video.duration ? ` · ${p.video.duration}` : ""} — дивитися в Telegram</span>
-        </a>
+        <div className="nw-video" style={p.video.thumb ? { backgroundImage: `url('${viaSite(base, p.video.thumb)}')` } : undefined}>
+          <span>🎬 Відео{p.video.duration ? ` · ${p.video.duration}` : ""} (доступне лише в Telegram)</span>
+        </div>
       )}
-      {p.html && <PostText html={p.html} />}
-      {p.poll && <p className="nw-poll">📊 Опитування: {p.poll} — <a href={link} target="_blank" rel="noreferrer">у Telegram</a></p>}
-      {p.link_preview && (
-        <a className="nw-lp" href={p.link_preview.url} target="_blank" rel="noreferrer">
-          🔗 {p.link_preview.title ?? p.link_preview.url}
-        </a>
-      )}
+      {p.html && <PostText html={stripTelegramLinks(p.html)} />}
+      {p.poll && <p className="nw-poll">📊 Опитування: {p.poll} (доступне лише в Telegram)</p>}
+      {p.link_preview &&
+        (isTelegramUrl(p.link_preview.url) ? (
+          <p className="nw-lp">🔗 {p.link_preview.title ?? "Посилання на Telegram"}</p>
+        ) : (
+          <a className="nw-lp" href={p.link_preview.url} target="_blank" rel="noreferrer">
+            🔗 {p.link_preview.title ?? p.link_preview.url}
+          </a>
+        ))}
       <div className="nw-meta">
         <span>{fullWhen(p.date)}</span>
-        <span>
-          {p.views && `👁 ${p.views} · `}
-          <a href={link} target="_blank" rel="noreferrer">↗ у Telegram</a>
-        </span>
+        {p.views && <span>👁 {p.views}</span>}
       </div>
       <span className="nw-post-end" data-id={p.post_id} />
     </article>
@@ -187,7 +192,7 @@ export async function ChannelFeed({
       <main className="nw-wrap">
         <header className="nw-hd">
           <Link href={base} className="nw-hd-back" aria-label="До списку каналів">←</Link>
-          <Avatar title={title} url={channel.avatar_url} size={40} />
+          <Avatar title={title} url={viaSite(base, channel.avatar_url)} size={40} />
           <div>
             <b>{title}</b>
             <small>
@@ -213,7 +218,7 @@ export async function ChannelFeed({
           {posts.map((p) => (
             <div key={p.post_id}>
               {p.post_id === firstUnread && <div className="nw-sep">НОВЕ</div>}
-              <Post p={p} username={channel.username} />
+              <Post p={p} base={base} />
             </div>
           ))}
         </FeedReader>
