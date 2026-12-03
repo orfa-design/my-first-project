@@ -3,7 +3,7 @@ import { db } from "../db";
 
 // Публічні посилання Study Hub (поки одне — на розклад): /s/<token>, без пароля, лише перегляд.
 
-export type ShareKind = "schedule";
+export type ShareKind = "schedule" | "news";
 
 export async function getShareToken(kind: ShareKind): Promise<string | null> {
   const [row] = await db()<{ token: string }[]>`select token from sh_share_links where kind = ${kind}`;
@@ -25,4 +25,11 @@ export async function regenerateShareToken(kind: ShareKind): Promise<string> {
     insert into sh_share_links (kind, token) values (${kind}, ${token})
     on conflict (kind) do update set token = excluded.token`;
   return token;
+}
+
+/** Чи відкриває цей ключ секретну сторінку новин. */
+export async function isNewsToken(token: string): Promise<boolean> {
+  if (!/^[a-z0-9]{8,64}$/.test(token)) return false;
+  const [row] = await db()`select 1 from sh_share_links where kind = 'news' and token = ${token}`;
+  return Boolean(row);
 }

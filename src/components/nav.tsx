@@ -30,7 +30,7 @@ const SECTIONS: Section[] = [
 export function Nav() {
   const pathname = usePathname();
   // Сторінки з власним оформленням на весь екран — без загального меню.
-  if (pathname === "/login" || pathname.startsWith("/w/") || pathname.startsWith("/s/") || pathname.startsWith("/calendar")) return null;
+  if (pathname === "/login" || pathname.startsWith("/w/") || pathname.startsWith("/s/") || pathname.startsWith("/calendar") || pathname.startsWith("/news") || pathname.startsWith("/n/")) return null;
 
   const section = SECTIONS.find((s) => pathname === s.home || pathname.startsWith(s.home + "/"));
   // Посилання розділу активне на своїй сторінці й підсторінках; «головна» розділу — лише на собі.
