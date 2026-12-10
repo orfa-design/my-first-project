@@ -194,15 +194,13 @@ export function firstIssue(error: z.ZodError): string {
 }
 
 // Календар.
-export const CAL_OWNERS = ["mine", "other"] as const;
 
 const calDate = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Дата має бути у форматі РРРР-ММ-ДД");
 
 const calEventFields = z.object({
   title: z.string().trim().min(1, "Вкажіть назву"),
-  owner: z.enum(CAL_OWNERS),
-  /** Ім'я людини — для подій інших людей. */
-  person: optionalText,
+  /** Мітка події: «Подія», «Ідея», ім'я… Порожньо — звичайна подія. */
+  tag: optionalText,
   date: calDate,
   time,
   place: optionalText,
@@ -223,8 +221,7 @@ const calEventFields = z.object({
 });
 
 export const calEventInput = calEventFields
-  .extend({ owner: calEventFields.shape.owner.default("mine"), place_no_map: calEventFields.shape.place_no_map.default(false) })
-  .refine((e) => e.owner !== "other" || Boolean(e.person), { message: "Вкажіть, чия це подія", path: ["person"] })
+  .extend({ place_no_map: calEventFields.shape.place_no_map.default(false) })
   .refine((e) => !e.end_date || e.end_date >= e.date, { message: "Кінцева дата не може бути раніше за початок", path: ["end_date"] })
   .refine((e) => !(e.end_date && e.weekdays), { message: "Подія не може бути водночас регулярною і на кілька днів", path: ["end_date"] });
 export const calEventPatch = calEventFields.partial();

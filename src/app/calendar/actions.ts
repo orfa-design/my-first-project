@@ -33,11 +33,9 @@ export async function saveEventAction(id: string | null, _prev: FormState, formD
   const repeats = formData.get("repeats") === "on";
   const multiday = !repeats && formData.get("multiday") === "on";
   const hm = (h: string, m: string) => (str(formData, h) ? `${str(formData, h)}:${str(formData, m) || "00"}` : "");
-  const owner = str(formData, "owner") === "other" ? "other" : "mine";
   const parsed = calEventInput.safeParse({
     title: str(formData, "title"),
-    owner,
-    person: owner === "other" ? str(formData, "person") : "",
+    tag: str(formData, "tag"),
     date: str(formData, "date"),
     // Година й хвилини — окремими списками; без години — подія на весь день.
     time: str(formData, "hour") ? `${str(formData, "hour")}:${str(formData, "minute") || "00"}` : "",
@@ -60,7 +58,7 @@ export async function saveEventAction(id: string | null, _prev: FormState, formD
   // Усі поля форми — явно, щоб очищене поле справді очищалося (а не лишалося старе значення).
   const data = {
     ...parsed.data,
-    person: parsed.data.person ?? null,
+    tag: parsed.data.tag ?? null,
     time: parsed.data.time ?? null,
     place: parsed.data.place ?? null,
     note: parsed.data.note ?? null,

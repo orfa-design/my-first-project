@@ -1,12 +1,12 @@
 import type postgres from "postgres";
 import { db } from "../db";
 import type { CalEventInput, CalEventPatch } from "../schemas";
-import type { CalCycle, CalEvent, CalTodo } from "../types";
+import type { CalCycle, CalEvent, CalTag, CalTodo } from "../types";
 
 // Особистий календар: події, зображення до них, справи.
 
 const columns = (sql: postgres.Sql) => sql`
-  e.id, e.title, e.owner, e.person, e.date, e.time, e.place, e.place_no_map, e.note, e.url, e.weekdays, e.repeat_until, e.end_date, e.end_time,
+  e.id, e.title, e.tag_id, (select t.name from cal_tags t where t.id = e.tag_id) as tag, e.date, e.time, e.place, e.place_no_map, e.note, e.url, e.weekdays, e.repeat_until, e.end_date, e.end_time,
   e.skipped_dates::text[] as skipped_dates,
   exists (select 1 from cal_posters p where p.event_id = e.id) as has_poster,
   (select extract(epoch from p.updated_at)::bigint::text from cal_posters p where p.event_id = e.id) as poster_version,
@@ -23,18 +23,71 @@ export async function getEvent(id: string): Promise<CalEvent | null> {
   return row ?? null;
 }
 
+/** Мітка за назвою (без урахування регістру): знаходить наявну або створює. */
+async function ensureTag(sql: postgres.Sql, name: string): Promise<string> {
+  const [row] = await sql<{ id: string }[]>`
+    insert into cal_tags (name) values (${name})
+    on conflict (lower(name)) do update set name = cal_tags.name
+    returning id`;
+  return row.id;
+}
+
+/** Відокремлює мітку від решти полів події: tag (назва) → tag_id. */
+async function splitTag<T extends { tag?: string | null }>(input: T) {
+  const { tag, ...rest } = input;
+  const sql = db();
+  if (tag === undefined) return rest;
+  return { ...rest, tag_id: tag ? await ensureTag(sql, tag) : null };
+}
+
 export async function createEvent(input: CalEventInput): Promise<CalEvent> {
   const sql = db();
-  const [{ id }] = await sql<{ id: string }[]>`insert into cal_events ${sql(input)} returning id`;
+  const [{ id }] = await sql<{ id: string }[]>`insert into cal_events ${sql(await splitTag(input))} returning id`;
   return (await getEvent(id))!;
 }
 
 export async function updateEvent(id: string, patch: CalEventPatch): Promise<CalEvent | null> {
-  if (Object.keys(patch).length) {
+  const data = await splitTag(patch);
+  if (Object.keys(data).length) {
     const sql = db();
-    await sql`update cal_events set ${sql(patch)} where id = ${id}`;
+    await sql`update cal_events set ${sql(data)} where id = ${id}`;
   }
   return getEvent(id);
+}
+
+// Мітки.
+
+/** Усі мітки з кількістю подій, найуживаніші спершу. */
+export async function listTags(): Promise<CalTag[]> {
+  return db()<CalTag[]>`
+    select t.id, t.name, t.color, (select count(*) from cal_events e where e.tag_id = t.id)::int as uses
+    from cal_tags t order by uses desc, lower(t.name)`;
+}
+
+/** Перейменувати мітку; якщо нова назва вже є — подій переходять до неї (мітки зливаються). */
+export async function renameTag(oldName: string, newName: string): Promise<CalTag | null> {
+  const sql = db();
+  return sql.begin(async (tx) => {
+    const [from] = await tx<{ id: string }[]>`select id from cal_tags where lower(name) = lower(${oldName})`;
+    if (!from) return null;
+    const [into] = await tx<{ id: string }[]>`select id from cal_tags where lower(name) = lower(${newName}) and id <> ${from.id}`;
+    if (into) {
+      await tx`update cal_events set tag_id = ${into.id} where tag_id = ${from.id}`;
+      await tx`delete from cal_tags where id = ${from.id}`;
+    } else {
+      await tx`update cal_tags set name = ${newName} where id = ${from.id}`;
+    }
+    const [row] = await tx<CalTag[]>`
+      select t.id, t.name, t.color, (select count(*) from cal_events e where e.tag_id = t.id)::int as uses
+      from cal_tags t where lower(t.name) = lower(${newName})`;
+    return row ?? null;
+  });
+}
+
+/** Прибрати мітку: події лишаються, просто без мітки. */
+export async function deleteTag(name: string): Promise<boolean> {
+  const rows = await db()`delete from cal_tags where lower(name) = lower(${name}) returning id`;
+  return rows.length > 0;
 }
 
 export async function deleteEvent(id: string): Promise<void> {

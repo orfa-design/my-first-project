@@ -140,8 +140,9 @@ export type WishItem = {
 export type CalEvent = {
   id: string;
   title: string;
-  owner: "mine" | "other";
-  person: string | null;
+  /** Мітка події (назва) або null. */
+  tag: string | null;
+  tag_id: string | null;
   date: string;
   /** «19:30:00» або null — подія на весь день. */
   time: string | null;
@@ -169,3 +170,5 @@ export type CalTodo = { id: string; title: string; done_at: Date | null; created
 
 /** Цикл: початок і кінець (null — ще триває). */
 export type CalCycle = { id: string; start_date: string; end_date: string | null; note: string | null; created_at: Date };
+
+export type CalTag = { id: string; name: string; color: string | null; uses: number };
