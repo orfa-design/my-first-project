@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Prose } from "@/components/ui";
+import { SomedayList } from "./someday";
 import {
   buildAgenda,
   dayMonthLabel,
@@ -15,7 +16,7 @@ import {
   type Occurrence,
 } from "@/lib/calendar";
 import { daysBetween } from "@/lib/dates";
-import { listCycles, listEvents, listTags, listTodos } from "@/lib/data/calendar";
+import { listCycles, listEvents, listSomeday, listTags, listTodos } from "@/lib/data/calendar";
 import { todayKyiv } from "@/lib/dates";
 import type { CalCycle, CalTag, CalTodo } from "@/lib/types";
 import {
@@ -57,7 +58,7 @@ export default function CalendarPage() {
 async function Calendar() {
   await connection();
   const today = todayKyiv();
-  const [events, todos, cycles, tags] = await Promise.all([listEvents(), listTodos(today), listCycles(), listTags()]);
+  const [events, todos, cycles, tags, someday] = await Promise.all([listEvents(), listTodos(today), listCycles(), listTags(), listSomeday()]);
   const agenda = buildAgenda(events, today);
   const laterCount = agenda.later.reduce((n, d) => n + d.items.length, 0);
   const pastCount = agenda.past.reduce((n, d) => n + d.items.length, 0);
@@ -88,6 +89,15 @@ async function Calendar() {
       </section>
 
       <Todos todos={todos} />
+
+      <Fold id="someday" summary={`💭 Колись · ${someday.length}`}>
+        <SomedayList
+          items={someday}
+          tags={tags}
+          today={today}
+          notes={Object.fromEntries(someday.filter((i) => i.note).map((i) => [i.id, <Prose key={i.id}>{i.note ?? ""}</Prose>]))}
+        />
+      </Fold>
 
       <section className="cal-sec">
         <h2>Завтра</h2>

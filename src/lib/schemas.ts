@@ -225,6 +225,24 @@ export const calEventInput = calEventFields
   .refine((e) => !e.end_date || e.end_date >= e.date, { message: "Кінцева дата не може бути раніше за початок", path: ["end_date"] })
   .refine((e) => !(e.end_date && e.weekdays), { message: "Подія не може бути водночас регулярною і на кілька днів", path: ["end_date"] });
 export const calEventPatch = calEventFields.partial();
+export const calSomedayInput = z.object({
+  title: z.string().trim().min(1, "Що хочеться зробити?"),
+  tag: optionalText,
+  place: optionalText,
+  place_no_map: z.boolean().default(false),
+  url: optionalUrl,
+  note: optionalText,
+});
+export const calSomedayPatch = z.object({
+  title: z.string().trim().min(1, "Що хочеться зробити?"),
+  tag: optionalText,
+  place: optionalText,
+  place_no_map: z.boolean(),
+  url: optionalUrl,
+  note: optionalText,
+}).partial();
+export type CalSomedayInput = z.infer<typeof calSomedayInput>;
+export type CalSomedayPatch = z.infer<typeof calSomedayPatch>;
 export const calTodoInput = z.object({ title: z.string().trim().min(1, "Що треба зробити?") });
 
 export type CalEventInput = z.infer<typeof calEventInput>;

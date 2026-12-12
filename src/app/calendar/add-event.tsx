@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { WEEKDAY_OPTIONS } from "@/lib/calendar";
 import type { FormState } from "@/lib/form";
-import type { CalEvent, CalTag } from "@/lib/types";
+import type { CalEvent, CalSomeday, CalTag } from "@/lib/types";
 import { saveEventAction } from "./actions";
 import { shrinkInputFile } from "./shrink-image";
 
@@ -36,8 +36,8 @@ export function EditEvent({ event, today, tags }: { event: CalEvent; today: stri
   );
 }
 
-function EventSheet({ today, tags, event, onClose }: { today: string; tags: CalTag[]; event?: CalEvent; onClose: () => void }) {
-  const [tag, setTag] = useState(event?.tag ?? "");
+export function EventSheet({ today, tags, event, from, onClose }: { today: string; tags: CalTag[]; event?: CalEvent; from?: CalSomeday; onClose: () => void }) {
+  const [tag, setTag] = useState(event?.tag ?? from?.tag ?? "");
   const [repeats, setRepeats] = useState(Boolean(event?.weekdays));
   const [multiday, setMultiday] = useState(Boolean(event?.end_date));
   const [endHour, endMinute] = event?.end_time ? event.end_time.split(":") : ["", "00"];
@@ -64,7 +64,8 @@ function EventSheet({ today, tags, event, onClose }: { today: string; tags: CalT
     <div className="cal-sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <form action={action} className="cal-sheet">
         <div className="cal-sheet-head">
-          <h2>{event ? "Редагувати подію" : "Нова подія"}</h2>
+          <h2>{event ? "Редагувати подію" : from ? "Призначити дату" : "Нова подія"}</h2>
+          {from && <input type="hidden" name="someday_id" value={from.id} />}
           <button type="button" className="cal-x" onClick={onClose} aria-label="Закрити">
             ×
           </button>
@@ -73,7 +74,7 @@ function EventSheet({ today, tags, event, onClose }: { today: string; tags: CalT
 
         <label className="cal-field">
           <span>Що</span>
-          <input name="title" required placeholder="Танці, кіно, лікар…" autoComplete="off" defaultValue={event?.title} />
+          <input name="title" required placeholder="Танці, кіно, лікар…" autoComplete="off" defaultValue={event?.title ?? from?.title} />
         </label>
         <div className="cal-field">
           <span>Мітка (необов&apos;язково)</span>
@@ -188,19 +189,19 @@ function EventSheet({ today, tags, event, onClose }: { today: string; tags: CalT
 
         <label className="cal-field">
           <span>Місце</span>
-          <input name="place" autoComplete="off" defaultValue={event?.place ?? ""} />
+          <input name="place" autoComplete="off" defaultValue={event?.place ?? from?.place ?? ""} />
         </label>
         <label className="cal-check cal-check-small">
-          <input type="checkbox" name="place_no_map" defaultChecked={event?.place_no_map} />
+          <input type="checkbox" name="place_no_map" defaultChecked={event?.place_no_map ?? from?.place_no_map} />
           Без посилання на мапу (це не адреса: «на кухні», «вдома»)
         </label>
         <label className="cal-field">
           <span>Посилання (квитки, сторінка події)</span>
-          <input name="url" type="url" inputMode="url" placeholder="https://…" autoComplete="off" defaultValue={event?.url ?? ""} />
+          <input name="url" type="url" inputMode="url" placeholder="https://…" autoComplete="off" defaultValue={event?.url ?? from?.url ?? ""} />
         </label>
         <label className="cal-field">
           <span>Нотатка</span>
-          <textarea name="note" rows={2} defaultValue={event?.note ?? ""} />
+          <textarea name="note" rows={2} defaultValue={event?.note ?? from?.note ?? ""} />
         </label>
         <div className="cal-field">
           <span>Зображення</span>
@@ -224,7 +225,7 @@ function EventSheet({ today, tags, event, onClose }: { today: string; tags: CalT
         <div className="cal-sheet-foot">
           {state.error && <p className="cal-error">{state.error}</p>}
           <button className="cal-btn" disabled={pending}>
-            {pending ? "Зберігаю…" : event ? "Зберегти" : "Додати"}
+            {pending ? "Зберігаю…" : event ? "Зберегти" : from ? "Поставити в календар" : "Додати"}
           </button>
         </div>
       </form>
