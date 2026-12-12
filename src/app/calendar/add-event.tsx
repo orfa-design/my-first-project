@@ -220,10 +220,13 @@ function EventSheet({ today, tags, event, onClose }: { today: string; tags: CalT
           </label>
         </div>
 
-        {state.error && <p className="cal-error">{state.error}</p>}
-        <button className="cal-btn" disabled={pending}>
-          {pending ? "Зберігаю…" : event ? "Зберегти" : "Додати"}
-        </button>
+        {/* Кнопка прилипає до нижнього краю форми: її видно, скільки б не прокрутили. */}
+        <div className="cal-sheet-foot">
+          {state.error && <p className="cal-error">{state.error}</p>}
+          <button className="cal-btn" disabled={pending}>
+            {pending ? "Зберігаю…" : event ? "Зберегти" : "Додати"}
+          </button>
+        </div>
       </form>
     </div>
   );

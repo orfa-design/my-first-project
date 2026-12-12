@@ -77,7 +77,7 @@
   background: var(--ink); color: var(--paper); font: inherit; font-weight: 600; font-size: 16px; padding: 14px 20px; border-radius: 99px; box-shadow: 0 8px 20px #0003; }
 .cal-sheet-backdrop { position: fixed; inset: 0; z-index: 30; background: #2d2a2655; display: flex; align-items: flex-end; justify-content: center; }
 .cal-sheet { width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; background: var(--paper); border-radius: 20px 20px 0 0;
-  padding: 16px 18px calc(22px + env(safe-area-inset-bottom)); display: grid; gap: 12px; }
+  padding: 16px 18px 0; display: grid; gap: 12px; }
 .cal-sheet-head { display: flex; align-items: center; justify-content: space-between; }
 .cal-sheet h2 { font-family: var(--cal-title), Georgia, serif; font-weight: 600; font-size: 22px; }
 .cal-x { background: none; border: 0; font-size: 28px; line-height: 1; color: var(--muted); cursor: pointer; }
@@ -154,3 +154,7 @@
 .cal-tagchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 .cal-tagchips button { border: 1px solid var(--line); background: var(--card); color: var(--soft); border-radius: 99px; padding: 5px 12px; font: inherit; font-size: 14px; cursor: pointer; }
 .cal-tagchips button.on { background: var(--other-bg); border-color: var(--other); color: var(--other); font-weight: 600; }
+
+/* Кнопка форми події завжди внизу, поверх прокручуваного вмісту. */
+.cal-sheet-foot { position: sticky; bottom: 0; z-index: 1; display: grid; gap: 8px; margin: 0 -18px; padding: 12px 18px calc(14px + env(safe-area-inset-bottom));
+  background: var(--paper); box-shadow: 0 -10px 14px -10px #2d2a2633; }
