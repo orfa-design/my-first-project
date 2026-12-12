@@ -36,8 +36,25 @@ export function EditEvent({ event, today, tags }: { event: CalEvent; today: stri
   );
 }
 
-export function EventSheet({ today, tags, event, from, onClose }: { today: string; tags: CalTag[]; event?: CalEvent; from?: CalSomeday; onClose: () => void }) {
+export function EventSheet({
+  today,
+  tags,
+  event,
+  from,
+  startLater = false,
+  onClose,
+}: {
+  today: string;
+  tags: CalTag[];
+  event?: CalEvent;
+  /** Запис «Колись»: заповнює форму; зберегти з датою — стане подією, без дати — лишиться в «Колись». */
+  from?: CalSomeday;
+  /** Відкрити з позначкою «дату призначу пізніше» (редагування запису «Колись»). */
+  startLater?: boolean;
+  onClose: () => void;
+}) {
   const [tag, setTag] = useState(event?.tag ?? from?.tag ?? "");
+  const [later, setLater] = useState(startLater);
   const [repeats, setRepeats] = useState(Boolean(event?.weekdays));
   const [multiday, setMultiday] = useState(Boolean(event?.end_date));
   const [endHour, endMinute] = event?.end_time ? event.end_time.split(":") : ["", "00"];
@@ -64,7 +81,7 @@ export function EventSheet({ today, tags, event, from, onClose }: { today: strin
     <div className="cal-sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <form action={action} className="cal-sheet">
         <div className="cal-sheet-head">
-          <h2>{event ? "Редагувати подію" : from ? "Призначити дату" : "Нова подія"}</h2>
+          <h2>{event ? "Редагувати подію" : later ? "Колись хочу…" : from ? "Призначити дату" : "Нова подія"}</h2>
           {from && <input type="hidden" name="someday_id" value={from.id} />}
           <button type="button" className="cal-x" onClick={onClose} aria-label="Закрити">
             ×
@@ -94,6 +111,14 @@ export function EventSheet({ today, tags, event, from, onClose }: { today: strin
             </div>
           )}
         </div>
+        {!event && (
+          <label className="cal-check cal-later">
+            <input type="checkbox" name="later" checked={later} onChange={(e) => setLater(e.target.checked)} />
+            Дату призначу пізніше — покласти в «💭 Колись»
+          </label>
+        )}
+        {!later && (
+          <>
         <div className="cal-row">
           <label className="cal-field">
             <span>{repeats ? "Починаючи з" : "Дата"}</span>
@@ -186,6 +211,8 @@ export function EventSheet({ today, tags, event, from, onClose }: { today: strin
             </label>
           </>
         )}
+          </>
+        )}
 
         <label className="cal-field">
           <span>Місце</span>
@@ -203,6 +230,7 @@ export function EventSheet({ today, tags, event, from, onClose }: { today: strin
           <span>Нотатка</span>
           <textarea name="note" rows={2} defaultValue={event?.note ?? from?.note ?? ""} />
         </label>
+        {!later && (
         <div className="cal-field">
           <span>Зображення</span>
           <label className="cal-file">
@@ -220,12 +248,13 @@ export function EventSheet({ today, tags, event, from, onClose }: { today: strin
             {posterName ? `🖼 ${posterName}` : event?.has_poster ? "Замінити зображення" : "Обрати фото"}
           </label>
         </div>
+        )}
 
         {/* Кнопка прилипає до нижнього краю форми: її видно, скільки б не прокрутили. */}
         <div className="cal-sheet-foot">
           {state.error && <p className="cal-error">{state.error}</p>}
           <button className="cal-btn" disabled={pending}>
-            {pending ? "Зберігаю…" : event ? "Зберегти" : from ? "Поставити в календар" : "Додати"}
+            {pending ? "Зберігаю…" : event ? "Зберегти" : later ? (from ? "Зберегти" : "Додати в «Колись»") : from ? "Поставити в календар" : "Додати"}
           </button>
         </div>
       </form>

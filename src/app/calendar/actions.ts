@@ -33,6 +33,8 @@ const str = (formData: FormData, key: string) => {
 /** Подія з форми: додати (id = null) або зберегти зміни. Порожні поля очищаються. */
 export async function saveEventAction(id: string | null, _prev: FormState, formData: FormData): Promise<FormState> {
   await requireSession();
+  // «Дату призначу пізніше»: запис іде в «Колись» (або там і лишається), подія не створюється.
+  if (!id && formData.get("later") === "on") return saveSomeday(str(formData, "someday_id") || null, _prev, formData);
   const repeats = formData.get("repeats") === "on";
   const multiday = !repeats && formData.get("multiday") === "on";
   const hm = (h: string, m: string) => (str(formData, h) ? `${str(formData, h)}:${str(formData, m) || "00"}` : "");
@@ -167,8 +169,8 @@ export async function deleteCycleAction(id: string): Promise<void> {
   refresh();
 }
 
-/** Задум «Колись»: додати (id = null) або зберегти зміни. */
-export async function saveSomedayAction(id: string | null, _prev: FormState, formData: FormData): Promise<FormState> {
+/** Запис «Колись» із форми події (позначка «дату призначу пізніше»): додати (id = null) або зберегти зміни. */
+async function saveSomeday(id: string | null, _prev: FormState, formData: FormData): Promise<FormState> {
   await requireSession();
   const parsed = calSomedayInput.safeParse({
     title: str(formData, "title"),

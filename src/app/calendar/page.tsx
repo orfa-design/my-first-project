@@ -98,7 +98,14 @@ async function Calendar() {
 
       <Todos todos={todos} />
 
-      <Fold id="someday" summary={`💭 Колись · ${someday.length}`}>
+      <Fold
+        id="someday"
+        summary={
+          <h2>
+            💭 Колись <small>· {someday.length || "порожньо"}</small>
+          </h2>
+        }
+      >
         <SomedayList
           items={someday}
           tags={tags}
