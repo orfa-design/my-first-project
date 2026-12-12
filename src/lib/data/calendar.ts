@@ -1,7 +1,7 @@
 import type postgres from "postgres";
 import { db } from "../db";
-import type { CalEventInput, CalEventPatch } from "../schemas";
-import type { CalCycle, CalEvent, CalTag, CalTodo } from "../types";
+import type { CalEventInput, CalEventPatch, CalSomedayInput, CalSomedayPatch } from "../schemas";
+import type { CalCycle, CalEvent, CalSomeday, CalTag, CalTodo } from "../types";
 
 // Особистий календар: події, зображення до них, справи.
 
@@ -159,6 +159,68 @@ export async function updateTodo(id: string, title: string): Promise<CalTodo | n
 
 export async function deleteTodo(id: string): Promise<void> {
   await db()`delete from cal_todos where id = ${id}`;
+}
+
+// «Колись»: задуми без дати.
+
+const somedayCols = (sql: postgres.Sql) => sql`
+  s.id, s.title, s.tag_id, (select t.name from cal_tags t where t.id = s.tag_id) as tag,
+  s.place, s.place_no_map, s.url, s.note, s.created_at`;
+
+export async function listSomeday(): Promise<CalSomeday[]> {
+  const sql = db();
+  return sql<CalSomeday[]>`select ${somedayCols(sql)} from cal_someday s order by s.created_at`;
+}
+
+export async function getSomeday(id: string): Promise<CalSomeday | null> {
+  const sql = db();
+  const [row] = await sql<CalSomeday[]>`select ${somedayCols(sql)} from cal_someday s where s.id = ${id}`;
+  return row ?? null;
+}
+
+/** Новий задум. Той самий текст, надісланий повторно за кілька секунд (подвійне натискання), не дублюється. */
+export async function addSomeday(input: CalSomedayInput): Promise<CalSomeday> {
+  const sql = db();
+  const id = await sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtext(${"cal_someday:" + input.title}))`;
+    const [recent] = await tx<{ id: string }[]>`
+      select id from cal_someday where title = ${input.title} and created_at > now() - interval '10 seconds' limit 1`;
+    if (recent) return recent.id;
+    const data = await splitTag(input);
+    const [row] = await tx<{ id: string }[]>`insert into cal_someday ${tx(data)} returning id`;
+    return row.id;
+  });
+  return (await getSomeday(id))!;
+}
+
+export async function updateSomeday(id: string, patch: CalSomedayPatch): Promise<CalSomeday | null> {
+  const data = await splitTag(patch);
+  if (Object.keys(data).length) {
+    const sql = db();
+    await sql`update cal_someday set ${sql(data)} where id = ${id}`;
+  }
+  return getSomeday(id);
+}
+
+export async function deleteSomeday(id: string): Promise<void> {
+  await db()`delete from cal_someday where id = ${id}`;
+}
+
+/** Призначає дату: задум стає подією (з усім, що було записано), а зі списку «Колись» зникає. */
+export async function scheduleSomeday(id: string, when: Pick<CalEventInput, "date"> & Partial<CalEventInput>): Promise<CalEvent | null> {
+  const item = await getSomeday(id);
+  if (!item) return null;
+  const event = await createEvent({
+    place_no_map: item.place_no_map,
+    title: item.title,
+    tag: item.tag,
+    place: item.place,
+    url: item.url,
+    note: item.note,
+    ...when,
+  } as CalEventInput);
+  await deleteSomeday(id);
+  return event;
 }
 
 // Цикл (місячні): окремо від подій.

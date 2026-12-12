@@ -3,6 +3,9 @@
 import { refresh } from "next/cache";
 import { requireSession } from "@/lib/auth";
 import {
+  addSomeday,
+  deleteSomeday,
+  updateSomeday,
   addTodo,
   createEvent,
   deleteCycle,
@@ -19,7 +22,7 @@ import {
   unskipOccurrence,
 } from "@/lib/data/calendar";
 import type { FormState } from "@/lib/form";
-import { calEventInput, calTodoInput, firstIssue } from "@/lib/schemas";
+import { calEventInput, calSomedayInput, calTodoInput, firstIssue } from "@/lib/schemas";
 import { posterFromFile } from "./poster-file";
 
 const str = (formData: FormData, key: string) => {
@@ -70,6 +73,9 @@ export async function saveEventAction(id: string | null, _prev: FormState, formD
   };
   const event = id ? await updateEvent(id, data) : await createEvent(data);
   if (!event) return { error: "Подію не знайдено" };
+  // Подія створена з «Колись»: задум став подією і зі списку зникає.
+  const somedayId = str(formData, "someday_id");
+  if (somedayId && !id) await deleteSomeday(somedayId);
   if (poster) await setPoster(event.id, poster.mime, poster.data);
   refresh();
   return {};
@@ -158,5 +164,45 @@ export async function endCycleAction(id: string, formData: FormData): Promise<vo
 export async function deleteCycleAction(id: string): Promise<void> {
   await requireSession();
   await deleteCycle(id);
+  refresh();
+}
+
+/** Задум «Колись»: додати (id = null) або зберегти зміни. */
+export async function saveSomedayAction(id: string | null, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const parsed = calSomedayInput.safeParse({
+    title: str(formData, "title"),
+    tag: str(formData, "tag"),
+    place: str(formData, "place"),
+    place_no_map: formData.get("place_no_map") === "on",
+    url: str(formData, "url"),
+    note: str(formData, "note"),
+  });
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  const data = {
+    ...parsed.data,
+    tag: parsed.data.tag ?? null,
+    place: parsed.data.place ?? null,
+    url: parsed.data.url ?? null,
+    note: parsed.data.note ?? null,
+  };
+  const item = id ? await updateSomeday(id, data) : await addSomeday(data);
+  if (!item) return { error: "Запис не знайдено" };
+  refresh();
+  return {};
+}
+
+/** Швидке додавання «Колись» одним рядком. */
+export async function addSomedayQuickAction(formData: FormData): Promise<void> {
+  await requireSession();
+  const parsed = calSomedayInput.safeParse({ title: str(formData, "title") });
+  if (!parsed.success) return;
+  await addSomeday(parsed.data);
+  refresh();
+}
+
+export async function deleteSomedayAction(id: string): Promise<void> {
+  await requireSession();
+  await deleteSomeday(id);
   refresh();
 }

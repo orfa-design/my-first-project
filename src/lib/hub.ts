@@ -42,6 +42,11 @@ import {
   skipOccurrence,
   unskipOccurrence,
   updateEvent,
+  addSomeday,
+  deleteSomeday,
+  listSomeday,
+  scheduleSomeday,
+  updateSomeday,
 } from "./data/calendar";
 import { buildAgenda } from "./calendar";
 import { addChannel, getChannel, listChannels, refreshChannel, removeChannel } from "./data/news";
@@ -101,6 +106,8 @@ import {
   calCyclePatch,
   calEventInput,
   calEventPatch,
+  calSomedayInput,
+  calSomedayPatch,
   calTodoInput,
 } from "./schemas";
 
@@ -188,6 +195,8 @@ const HELP = `Study Hub CLI. Використання: npm run hub -- <кома�
   cal link <url>                          Прочитати сторінку події (через сайт): title, description, image,
                                           events (з JSON-LD: name, startDate, endDate, place, address, price)
   cal poster-url <id> <url зображення>    Завантажити зображення за адресою (велике — зменшується)
+  someday list | someday add '<json>' | someday update <id> '<json>' | someday delete <id>
+  someday schedule <id> '{"date":"2026-12-20","time":"19:00"}'   (стає подією, зі списку «Колись» зникає)
   todo list | todo add "<текст>" | todo done <id> | todo undo <id> | todo delete <id>
 
   news list                               Новини: канали з кількістю непрочитаних (для власниці)
@@ -575,6 +584,24 @@ export async function runHubCommand(argv: string[], stdin?: string): Promise<unk
         case "delete":
           await deleteCycle(need(a1, "id"));
           return { deleted: a1 };
+      }
+      break;
+
+    case "someday":
+      switch (action) {
+        case "list":
+          return listSomeday();
+        case "add":
+          return addSomeday(validate(calSomedayInput, legacyTag(readJson(a1, stdin))));
+        case "update":
+          return orNotFound(await updateSomeday(need(a1, "id"), validate(calSomedayPatch, legacyTag(readJson(a2, stdin)))), "Запис «Колись»");
+        case "delete":
+          await deleteSomeday(need(a1, "id"));
+          return { deleted: a1 };
+        case "schedule": {
+          const when = validate(calEventPatch.required({ date: true }), legacyTag(readJson(a2, stdin)));
+          return orNotFound(await scheduleSomeday(need(a1, "id"), when), "Запис «Колись»");
+        }
       }
       break;
 

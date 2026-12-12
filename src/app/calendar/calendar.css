@@ -158,3 +158,11 @@
 /* Кнопка форми події завжди внизу, поверх прокручуваного вмісту. */
 .cal-sheet-foot { position: sticky; bottom: 0; z-index: 1; display: grid; gap: 8px; margin: 0 -18px; padding: 12px 18px calc(14px + env(safe-area-inset-bottom));
   background: var(--paper); box-shadow: 0 -10px 14px -10px #2d2a2633; }
+
+/* «Колись» */
+.cal-someday { list-style: none; padding: 0; margin: 0 0 6px; display: grid; gap: 2px; }
+.cal-someday summary { display: flex; gap: 8px; align-items: baseline; padding: 8px 0; cursor: pointer; font-size: 16px; list-style: none; }
+.cal-someday summary::-webkit-details-marker { display: none; }
+.cal-someday-title { min-width: 0; overflow-wrap: anywhere; }
+.cal-someday-filter { margin-bottom: 6px; }
+.cal-btn-small { width: auto; padding: 8px 14px; font-size: 14px; }

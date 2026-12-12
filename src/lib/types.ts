@@ -166,6 +166,17 @@ export type CalEvent = {
   updated_at: Date;
 };
 
+export type CalSomeday = {
+  id: string;
+  title: string;
+  tag_id: string | null;
+  tag: string | null;
+  place: string | null;
+  place_no_map: boolean;
+  url: string | null;
+  note: string | null;
+  created_at: Date;
+};
 export type CalTodo = { id: string; title: string; done_at: Date | null; created_at: Date };
 
 /** Цикл: початок і кінець (null — ще триває). */
