@@ -81,7 +81,7 @@ export function EventSheet({
     <div className="cal-sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <form action={action} className="cal-sheet">
         <div className="cal-sheet-head">
-          <h2>{event ? "Редагувати подію" : later ? "Колись хочу…" : from ? "Призначити дату" : "Нова подія"}</h2>
+          <h2>{event && !later ? "Редагувати подію" : later ? "Колись хочу…" : from ? "Призначити дату" : "Нова подія"}</h2>
           {from && <input type="hidden" name="someday_id" value={from.id} />}
           <button type="button" className="cal-x" onClick={onClose} aria-label="Закрити">
             ×
@@ -111,12 +111,14 @@ export function EventSheet({
             </div>
           )}
         </div>
-        {!event && (
+        {/* Регулярну подію в «Колись» не переносимо: незрозуміло, що робити з повтореннями. */}
+        {!event?.weekdays && (
           <label className="cal-check cal-later">
             <input type="checkbox" name="later" checked={later} onChange={(e) => setLater(e.target.checked)} />
-            Дату призначу пізніше — покласти в «💭 Колись»
+            {event ? "Прибрати дату — перенести в «💭 Колись»" : "Дату призначу пізніше — покласти в «💭 Колись»"}
           </label>
         )}
+        {event && later && <p className="cal-hint cal-hint-top">Подія зникне з календаря{event.has_poster ? ", зображення не збережеться" : ""}.</p>}
         {!later && (
           <>
         <div className="cal-row">
@@ -254,7 +256,7 @@ export function EventSheet({
         <div className="cal-sheet-foot">
           {state.error && <p className="cal-error">{state.error}</p>}
           <button className="cal-btn" disabled={pending}>
-            {pending ? "Зберігаю…" : event ? "Зберегти" : later ? (from ? "Зберегти" : "Додати в «Колись»") : from ? "Поставити в календар" : "Додати"}
+            {pending ? "Зберігаю…" : event && later ? "Перенести в «Колись»" : event ? "Зберегти" : later ? (from ? "Зберегти" : "Додати в «Колись»") : from ? "Поставити в календар" : "Додати"}
           </button>
         </div>
       </form>
