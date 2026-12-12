@@ -34,7 +34,16 @@ const str = (formData: FormData, key: string) => {
 export async function saveEventAction(id: string | null, _prev: FormState, formData: FormData): Promise<FormState> {
   await requireSession();
   // «Дату призначу пізніше»: запис іде в «Колись» (або там і лишається), подія не створюється.
-  if (!id && formData.get("later") === "on") return saveSomeday(str(formData, "someday_id") || null, _prev, formData);
+  if (formData.get("later") === "on") {
+    if (!id) return saveSomeday(str(formData, "someday_id") || null, _prev, formData);
+    // Наявна подія без дати: стає записом «Колись», з календаря зникає.
+    const result = await saveSomeday(null, _prev, formData);
+    if (!result.error) {
+      await deleteEvent(id);
+      refresh();
+    }
+    return result;
+  }
   const repeats = formData.get("repeats") === "on";
   const multiday = !repeats && formData.get("multiday") === "on";
   const hm = (h: string, m: string) => (str(formData, h) ? `${str(formData, h)}:${str(formData, m) || "00"}` : "");
