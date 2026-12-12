@@ -1,10 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 import { mapsUrl } from "@/lib/calendar";
-import type { FormState } from "@/lib/form";
 import type { CalSomeday, CalTag } from "@/lib/types";
-import { addSomedayQuickAction, deleteSomedayAction, saveSomedayAction } from "./actions";
+import { addSomedayQuickAction, deleteSomedayAction } from "./actions";
 import { EventSheet } from "./add-event";
 
 /** «Колись»: задуми без дати. Фільтр за міткою, швидке додавання, «Призначити дату» → подія. */
@@ -22,7 +21,7 @@ export function SomedayList({
 }) {
   const [filter, setFilter] = useState<string | null>(null);
   const [scheduling, setScheduling] = useState<CalSomeday | null>(null);
-  const [editing, setEditing] = useState<CalSomeday | "new" | null>(null);
+  const [editing, setEditing] = useState<CalSomeday | null>(null);
   const [pending, startTransition] = useTransition();
   const busy = useRef(false);
 
@@ -49,6 +48,7 @@ export function SomedayList({
                 <summary>
                   {i.tag && <span className="cal-who">{i.tag}</span>}
                   <span className="cal-someday-title">{i.title}</span>
+                  <span className="cal-someday-chev" aria-hidden />
                 </summary>
                 <div className="cal-more">
                   {i.place && i.place_no_map && <p>📍 {i.place}</p>}
@@ -108,86 +108,9 @@ export function SomedayList({
         <button className="cal-link" disabled={pending}>
           {pending ? "Додаю…" : "Додати"}
         </button>
-        <button type="button" className="cal-link" onClick={() => setEditing("new")}>
-          Детальніше
-        </button>
       </form>
       {scheduling && <EventSheet today={today} tags={tags} from={scheduling} onClose={() => setScheduling(null)} />}
-      {editing && <SomedaySheet tags={tags} item={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} />}
+      {editing && <EventSheet today={today} tags={tags} from={editing} startLater onClose={() => setEditing(null)} />}
     </>
-  );
-}
-
-function SomedaySheet({ tags, item, onClose }: { tags: CalTag[]; item?: CalSomeday; onClose: () => void }) {
-  const [tag, setTag] = useState(item?.tag ?? "");
-  const [state, action, pending] = useActionState<FormState, FormData>(saveSomedayAction.bind(null, item?.id ?? null), {});
-  const submitted = useRef(false);
-
-  useEffect(() => {
-    if (pending) {
-      submitted.current = true;
-      return;
-    }
-    if (submitted.current && !state.error) {
-      submitted.current = false;
-      onClose();
-    }
-  }, [pending, state, onClose]);
-
-  return (
-    <div className="cal-sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <form action={action} className="cal-sheet">
-        <div className="cal-sheet-head">
-          <h2>{item ? "Редагувати" : "Колись хочу…"}</h2>
-          <button type="button" className="cal-x" onClick={onClose} aria-label="Закрити">
-            ×
-          </button>
-        </div>
-        <label className="cal-field">
-          <span>Що</span>
-          <input name="title" required autoComplete="off" defaultValue={item?.title} placeholder="Серіал, заклад, поїздка…" />
-        </label>
-        <div className="cal-field">
-          <span>Мітка (необов&apos;язково)</span>
-          <input name="tag" value={tag} onChange={(e) => setTag(e.target.value)} autoComplete="off" maxLength={40} />
-          {tags.length > 0 && (
-            <div className="cal-tagchips">
-              {tags.map((t) => (
-                <button
-                  type="button"
-                  key={t.id}
-                  className={tag.trim().toLowerCase() === t.name.toLowerCase() ? "on" : ""}
-                  onClick={() => setTag(tag.trim().toLowerCase() === t.name.toLowerCase() ? "" : t.name)}
-                >
-                  {t.name}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        <label className="cal-field">
-          <span>Місце</span>
-          <input name="place" autoComplete="off" defaultValue={item?.place ?? ""} />
-        </label>
-        <label className="cal-check">
-          <input type="checkbox" name="place_no_map" defaultChecked={item?.place_no_map} />
-          Без посилання на мапу
-        </label>
-        <label className="cal-field">
-          <span>Посилання</span>
-          <input name="url" type="url" inputMode="url" placeholder="https://…" autoComplete="off" defaultValue={item?.url ?? ""} />
-        </label>
-        <label className="cal-field">
-          <span>Нотатка</span>
-          <textarea name="note" rows={2} defaultValue={item?.note ?? ""} />
-        </label>
-        <div className="cal-sheet-foot">
-          {state.error && <p className="cal-error">{state.error}</p>}
-          <button className="cal-btn" disabled={pending}>
-            {pending ? "Зберігаю…" : item ? "Зберегти" : "Додати"}
-          </button>
-        </div>
-      </form>
-    </div>
   );
 }

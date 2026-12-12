@@ -163,6 +163,14 @@
 .cal-someday { list-style: none; padding: 0; margin: 0 0 6px; display: grid; gap: 2px; }
 .cal-someday summary { display: flex; gap: 8px; align-items: baseline; padding: 8px 0; cursor: pointer; font-size: 16px; list-style: none; }
 .cal-someday summary::-webkit-details-marker { display: none; }
-.cal-someday-title { min-width: 0; overflow-wrap: anywhere; }
+.cal-someday-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cal-someday-chev::after { content: "▸"; color: var(--muted); font-size: 13px; }
+.cal-someday details[open] .cal-someday-chev::after { content: "▾"; }
+.cal-someday details[open] > summary .cal-someday-title { font-weight: 600; }
+.cal-someday .cal-actions { align-items: center; }
+.cal-someday .cal-actions form { display: contents; }
 .cal-someday-filter { margin-bottom: 6px; }
 .cal-btn-small { width: auto; padding: 8px 14px; font-size: 14px; }
+.cal-ongoing summary { cursor: pointer; list-style: none; } .cal-ongoing summary::-webkit-details-marker { display: none; } .cal-ongoing .cal-more { margin-top: 8px; }
+
+.cal-later { font-weight: 600; color: var(--ink); }
