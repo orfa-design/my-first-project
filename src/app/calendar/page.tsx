@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Prose } from "@/components/ui";
 import { SomedayList } from "./someday";
@@ -80,10 +80,18 @@ async function Calendar() {
       <section className="cal-sec">
         <h2>Сьогодні</h2>
         {agenda.ongoing.map((e) => (
-          <p key={e.id} className="cal-ongoing">
-            🧳 <b>{e.title}</b> · день {daysBetween(e.date, today) + 1} з {daysBetween(e.date, e.end_date!) + 1} ·{" "}
-            {e.end_date === today ? `останній день${e.end_time ? `, до ${e.end_time.slice(0, 5)}` : ""}` : `до ${dayMonthLabel(e.end_date!)}`}
-          </p>
+          <EventRow
+            key={e.id}
+            o={{ event: e, date: e.date }}
+            today={today}
+            tags={tags}
+            strip={
+              <>
+                🧳 <b>{e.title}</b> · день {daysBetween(e.date, today) + 1} з {daysBetween(e.date, e.end_date!) + 1} ·{" "}
+                {e.end_date === today ? `останній день${e.end_time ? `, до ${e.end_time.slice(0, 5)}` : ""}` : `до ${dayMonthLabel(e.end_date!)}`}
+              </>
+            }
+          />
         ))}
         <Day tags={tags} day={agenda.today} today={today} emptyText="Вільний день ✨" live />
       </section>
@@ -206,21 +214,21 @@ function Day({
 }
 
 /** Подія: рядок «час — назва»; натиснути — розгорнуться місце, нотатка, зображення й дії. */
-function EventRow({ o, today, tags }: { o: Occurrence; today: string; tags: CalTag[] }) {
+function EventRow({ o, today, tags, strip }: { o: Occurrence; today: string; tags: CalTag[]; strip?: ReactNode }) {
   const e = o.event;
   const extras = [e.place && "📍", e.note && "💬", e.url && "🔗", e.has_poster && "🖼"].filter(Boolean).join(" ");
   return (
-    <div className={`cal-ev ${e.tag ? "tagged" : ""}`}>
+    <div className={strip ? "cal-ongoing" : `cal-ev ${e.tag ? "tagged" : ""}`}>
       <details>
         <summary>
-          <span className={`cal-t ${e.time ? "" : "allday"}`}>{e.time ? e.time.slice(0, 5) : "весь день"}</span>
+          {strip ?? <><span className={`cal-t ${e.time ? "" : "allday"}`}>{e.time ? e.time.slice(0, 5) : "весь день"}</span>
           <span className="cal-name">
             {e.tag && <span className="cal-who">{e.tag}</span>}
             {e.title}
             {e.weekdays && <span className="cal-rep" title="Повторюється">↻</span>}
             {e.end_date && e.end_date !== e.date && <span className="cal-range">{rangeLabel(e.date, e.end_date)}</span>}
           </span>
-          {extras && <span className="cal-extras">{extras}</span>}
+          {extras && <span className="cal-extras">{extras}</span>}</>}
         </summary>
         <div className="cal-more">
           {e.weekdays && (
