@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { WEEKDAY_OPTIONS } from "@/lib/calendar";
 import type { FormState } from "@/lib/form";
-import type { CalEvent } from "@/lib/types";
+import type { CalEvent, CalTag } from "@/lib/types";
 import { saveEventAction } from "./actions";
 import { shrinkInputFile } from "./shrink-image";
 
@@ -11,33 +11,33 @@ const HOURS = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0"));
 const MINUTES = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, "0"));
 
 /** Кнопка «+ Подія» і форма, що виїжджає знизу екрана. */
-export function AddEvent({ today }: { today: string }) {
+export function AddEvent({ today, tags }: { today: string; tags: CalTag[] }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" className="cal-fab" onClick={() => setOpen(true)}>
         + Подія
       </button>
-      {open && <EventSheet today={today} onClose={() => setOpen(false)} />}
+      {open && <EventSheet today={today} tags={tags} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
 /** «Редагувати» в розгорнутій події — та сама форма, заповнена. */
-export function EditEvent({ event, today }: { event: CalEvent; today: string }) {
+export function EditEvent({ event, today, tags }: { event: CalEvent; today: string; tags: CalTag[] }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" className="cal-link" onClick={() => setOpen(true)}>
         Редагувати
       </button>
-      {open && <EventSheet today={today} event={event} onClose={() => setOpen(false)} />}
+      {open && <EventSheet today={today} tags={tags} event={event} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function EventSheet({ today, event, onClose }: { today: string; event?: CalEvent; onClose: () => void }) {
-  const [owner, setOwner] = useState<"mine" | "other">(event?.owner ?? "mine");
+function EventSheet({ today, tags, event, onClose }: { today: string; tags: CalTag[]; event?: CalEvent; onClose: () => void }) {
+  const [tag, setTag] = useState(event?.tag ?? "");
   const [repeats, setRepeats] = useState(Boolean(event?.weekdays));
   const [multiday, setMultiday] = useState(Boolean(event?.end_date));
   const [endHour, endMinute] = event?.end_time ? event.end_time.split(":") : ["", "00"];
@@ -71,25 +71,28 @@ function EventSheet({ today, event, onClose }: { today: string; event?: CalEvent
         </div>
         {event?.weekdays && <p className="cal-hint cal-hint-top">Зміни застосуються до всіх повторень.</p>}
 
-        <div className="cal-seg" role="radiogroup">
-          {(["mine", "other"] as const).map((o) => (
-            <label key={o} className={owner === o ? "on" : ""}>
-              <input type="radio" name="owner" value={o} checked={owner === o} onChange={() => setOwner(o)} />
-              {o === "mine" ? "Моя" : "Іншої людини"}
-            </label>
-          ))}
-        </div>
-
-        {owner === "other" && (
-          <label className="cal-field">
-            <span>Чия</span>
-            <input name="person" required placeholder="Ім'я" autoComplete="off" defaultValue={event?.person ?? ""} />
-          </label>
-        )}
         <label className="cal-field">
           <span>Що</span>
           <input name="title" required placeholder="Танці, кіно, лікар…" autoComplete="off" defaultValue={event?.title} />
         </label>
+        <div className="cal-field">
+          <span>Мітка (необов&apos;язково)</span>
+          <input name="tag" value={tag} onChange={(e) => setTag(e.target.value)} placeholder="Подія, Ідея, ім'я…" autoComplete="off" maxLength={40} />
+          {tags.length > 0 && (
+            <div className="cal-tagchips">
+              {tags.map((t) => (
+                <button
+                  type="button"
+                  key={t.id}
+                  className={tag.trim().toLowerCase() === t.name.toLowerCase() ? "on" : ""}
+                  onClick={() => setTag(tag.trim().toLowerCase() === t.name.toLowerCase() ? "" : t.name)}
+                >
+                  {t.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="cal-row">
           <label className="cal-field">
             <span>{repeats ? "Починаючи з" : "Дата"}</span>

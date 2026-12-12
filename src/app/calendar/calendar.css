@@ -50,7 +50,7 @@
 .cal-rep { margin-left: 6px; color: var(--accent); font-size: 14px; }
 .cal-who { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 99px; background: var(--other-bg); color: var(--other);
   font-size: 12px; font-weight: 600; font-style: normal; }
-.cal-ev.other .cal-name { color: var(--other); font-style: italic; }
+.cal-ev.tagged .cal-name { color: var(--other); font-style: italic; }
 .cal-extras { flex: none; font-size: 12px; opacity: .7; }
 .cal-more { padding: 0 0 12px 60px; display: grid; gap: 8px; font-size: 14px; color: var(--soft); }
 .cal-more p { margin: 0; }
@@ -149,3 +149,8 @@
 .cal-cycle-row b { font-weight: 600; }
 .cal-cycle-row form { margin-left: auto; }
 .cal-small-left { margin: 2px 0 0; font-size: 13px; }
+
+/* Мітки подій: фішки з уже вживаними мітками під полем. */
+.cal-tagchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.cal-tagchips button { border: 1px solid var(--line); background: var(--card); color: var(--soft); border-radius: 99px; padding: 5px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+.cal-tagchips button.on { background: var(--other-bg); border-color: var(--other); color: var(--other); font-weight: 600; }

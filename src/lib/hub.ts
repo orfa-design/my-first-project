@@ -25,6 +25,9 @@ import {
   createEvent,
   deleteCycle,
   deleteEvent,
+  deleteTag,
+  listTags,
+  renameTag,
   endCycle,
   listCycles,
   startCycle,
@@ -168,11 +171,15 @@ const HELP = `Study Hub CLI. Використання: npm run hub -- <кома�
   cal show                                Календар як на сторінці: today, tomorrow, week (до неділі), later, past
   cal list                                Усі події (з id)
   cal add '<json>'                        Поля: title, date (РРРР-ММ-ДД), time ("19:30"; без часу — весь день),
-                                          place, place_no_map (true — місце не адреса, без посилання на мапу), note, url (сторінка події), owner (mine|other), person (ім'я — для owner=other),
+                                          place, place_no_map (true — місце не адреса, без посилання на мапу), note, url (сторінка події),
+                                          tag (мітка: «Подія», «Ідея», ім'я…; "tag": null — прибрати),
                                           weekdays ([1..7], 1 — пн; регулярна подія, date — з якого дня),
                                           repeat_until (до якої дати; без — безстроково),
                                           end_date, end_time (подія на кілька днів: до якої дати включно й до котрої)
   cal update <id> '<json>'
+  cal tags                                Мітки з кількістю подій
+  cal tag-rename <стара> <нова>           Перейменувати (якщо нова вже є — мітки зливаються)
+  cal tag-delete <назва>                  Прибрати мітку (події лишаються без мітки)
   cal delete <id>                         Регулярну — разом з усіма повтореннями
   cal skip <id> <РРРР-ММ-ДД>              Пропустити одне повторення регулярної події
   cal unskip <id> <РРРР-ММ-ДД>
@@ -255,6 +262,17 @@ function need(value: string | undefined, what: string): string {
 function flag(flags: Record<string, string | true>, key: string): string | undefined {
   const v = flags[key];
   return typeof v === "string" ? v : undefined;
+}
+
+/** Старий формат події: {"owner": "other", "person": "Андрій"} → мітка «Андрій». */
+function legacyTag(input: unknown): unknown {
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    const { owner, person, ...rest } = input as Record<string, unknown>;
+    void owner;
+    if (typeof person === "string" && person.trim() && !("tag" in rest)) return { ...rest, tag: person };
+    return rest;
+  }
+  return input;
 }
 
 function validDate(value: string | undefined): string {
@@ -438,7 +456,7 @@ export async function runHubCommand(argv: string[], stdin?: string): Promise<unk
               id: e.id,
               time: typeof e.time === "string" ? e.time.slice(0, 5) : null,
               title: e.title,
-              person: e.person,
+              tag: e.tag,
               place: e.place,
               note: e.note,
               weekdays: e.weekdays,
@@ -459,11 +477,17 @@ export async function runHubCommand(argv: string[], stdin?: string): Promise<unk
         case "get":
           return orNotFound(await getEvent(need(a1, "id")), "Подію");
         case "add": {
-          const input = validate(calEventInput, readJson(a1, stdin));
+          const input = validate(calEventInput, legacyTag(readJson(a1, stdin)));
           return createEvent(input);
         }
+        case "tags":
+          return listTags();
+        case "tag-rename":
+          return orNotFound(await renameTag(need(a1, "стару мітку"), need(a2, "нову назву")), "Мітку");
+        case "tag-delete":
+          return { deleted: await deleteTag(need(a1, "мітку")) };
         case "update":
-          return orNotFound(await updateEvent(need(a1, "id"), validate(calEventPatch, readJson(a2, stdin))), "Подію");
+          return orNotFound(await updateEvent(need(a1, "id"), validate(calEventPatch, legacyTag(readJson(a2, stdin)))), "Подію");
         case "delete":
           await deleteEvent(need(a1, "id"));
           return { deleted: a1 };
