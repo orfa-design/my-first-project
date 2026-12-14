@@ -6,8 +6,8 @@ import { listAccounts, listCategories, listTransactions, shiftMonth } from "@/li
 import { todayKyiv } from "@/lib/dates";
 import { FIN_KINDS } from "@/lib/schemas";
 import type { FinKind } from "@/lib/types";
-import { uah } from "@/lib/money";
-import { TxDays } from "../tx-list";
+import { rulePatterns, TxDays } from "../tx-list";
+import { GroupBrowser, TxCategories } from "../tx-row";
 import { AddTx, KIND_LABELS, Shell } from "../ui";
 
 // Усі операції: по днях, з пошуком і фільтрами. Торкнутися операції — змінити категорію, тип, нотатку.
@@ -47,8 +47,12 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
   const mRaw = one(params, "m");
   const month = mRaw && /^\d{4}-\d{2}$/.test(mRaw) ? mRaw : today.slice(0, 7);
 
+  // Категорія за місяць: одразу вся її група — перемикання підкатегорій тоді відбувається в браузері.
+  const browseGroup = Boolean(categoryId && !allTime && !kind);
   const [txs, categories, accounts] = await Promise.all([
-    listTransactions({ month: allTime ? undefined : month, q, uncategorized, needsReview: review, categoryId, kind }),
+    browseGroup
+      ? listTransactions({ month, categoryFamilyOf: categoryId })
+      : listTransactions({ month: allTime ? undefined : month, q, uncategorized, needsReview: review, categoryId, kind }),
     listCategories(),
     listAccounts(),
   ]);
@@ -57,10 +61,7 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
   // Усередині категорії — перемикач між групою та її підкатегоріями з сумами за місяць.
   const group = category ? (category.parent_id ? categories.find((c) => c.id === category.parent_id) : category) : undefined;
   const subs = group ? categories.filter((c) => c.parent_id === group.id) : [];
-  const groupTxs =
-    group && !allTime && !kind ? (group.id === categoryId ? txs : await listTransactions({ month, categoryId: group.id })) : [];
-  const net = (list: typeof txs) => list.reduce((s, t) => s + (t.kind === "expense" ? t.amount : t.kind === "refund" ? -t.amount : 0), 0);
-  const subTotal = (id: string) => net(groupTxs.filter((t) => t.category_id === id));
+  const showGroup = browseGroup && group && txs.length > 0;
   const [y, m] = month.split("-").map(Number);
   const link = (extra: Record<string, string | undefined>) => {
     const sp = new URLSearchParams();
@@ -91,30 +92,10 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
         {!category && !kind && (
           <Link href={uncategorized ? "/finance/transactions" : "/finance/transactions?u=1"} className={`fn-chip${uncategorized ? " on" : ""}`}>Нерозібране</Link>
         )}
-        {category && !(group && groupTxs.length) && <span className="fn-chip on">{category.path}</span>}
+        {category && !showGroup && <span className="fn-chip on">{category.path}</span>}
         {kind && <span className="fn-chip on">{KIND_LABELS[kind]}</span>}
         {(q || review) && <Link href="/finance/transactions" className="fn-chip on">Скинути ✕</Link>}
       </div>
-
-      {group && groupTxs.length > 0 && (
-        <nav className="fn-subnav" aria-label="Підкатегорії">
-          <Link href={link({ c: group.id })} className={`fn-chip${categoryId === group.id ? " on" : ""}`}>
-            {group.name} <b>{uah(net(groupTxs))}</b>
-          </Link>
-          {subs.map((sc) => {
-            const total = subTotal(sc.id);
-            if (total === 0 && sc.id !== categoryId) return null;
-            return (
-              <Link key={sc.id} href={link({ c: sc.id })} className={`fn-chip${categoryId === sc.id ? " on" : ""}`}>
-                {sc.name} <b>{uah(total)}</b>
-              </Link>
-            );
-          })}
-          {subTotal(group.id) !== 0 && (
-            <span className="fn-chip fn-chip-note">без підкатегорії · {uah(subTotal(group.id))}</span>
-          )}
-        </nav>
-      )}
 
       {txs.length === 0 && (
         <p className="fn-empty" style={{ marginTop: 16 }}>
@@ -122,7 +103,19 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
         </p>
       )}
 
-      <TxDays txs={txs} categories={categories} />
+      {showGroup && group ? (
+        <TxCategories categories={categories}>
+          <GroupBrowser
+            txs={txs}
+            patterns={rulePatterns(txs)}
+            group={{ id: group.id, name: group.name }}
+            subs={subs.map((c) => ({ id: c.id, name: c.name }))}
+            initial={categoryId!}
+          />
+        </TxCategories>
+      ) : (
+        <TxDays txs={txs} categories={categories} />
+      )}
 
       <AddTx categories={categories} accounts={accounts} today={today} />
     </>

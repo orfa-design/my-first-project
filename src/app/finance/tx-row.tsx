@@ -1,11 +1,82 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { uah, uahInput } from "@/lib/money";
 import type { FinCategory, FinTransaction } from "@/lib/types";
 import { deleteTxAction, updateTxAction } from "./actions";
 import { ActionForm, DeleteButton } from "./action-form";
 import { CategorySelect, KIND_LABELS, KindPicker } from "./fields";
+
+const dayLabel = new Intl.DateTimeFormat("uk-UA", { weekday: "short", day: "numeric", month: "long", timeZone: "UTC" });
+const net = (list: FinTransaction[]) => list.reduce((s, t) => s + (t.kind === "expense" ? t.amount : t.kind === "refund" ? -t.amount : 0), 0);
+
+/** Операції по днях. */
+export function TxDayList({ txs, patterns }: { txs: FinTransaction[]; patterns: Record<string, string> }) {
+  const byDay = new Map<string, FinTransaction[]>();
+  for (const t of txs) byDay.set(t.occurred_on, [...(byDay.get(t.occurred_on) ?? []), t]);
+  return [...byDay.entries()].map(([day, list]) => {
+    const total = net(list);
+    return (
+      <section key={day}>
+        <div className="fn-day">
+          <span>{dayLabel.format(new Date(`${day}T00:00:00Z`))}</span>
+          {total > 0 && <span>−{uah(total)}</span>}
+        </div>
+        <ul>
+          {list.map((t) => (
+            <TxRow key={t.id} tx={t} pattern={patterns[t.id] ?? ""} />
+          ))}
+        </ul>
+      </section>
+    );
+  });
+}
+
+/**
+ * Категорія за місяць: кнопки «група · підкатегорії» з сумами і список операцій.
+ * Усі операції групи вже на сторінці, тож перемикання — миттєве, без запиту до сервера.
+ */
+export function GroupBrowser({ txs, patterns, group, subs, initial }: {
+  txs: FinTransaction[];
+  patterns: Record<string, string>;
+  group: { id: string; name: string };
+  subs: { id: string; name: string }[];
+  initial: string;
+}) {
+  const [sel, setSel] = useState(initial);
+  const shown = useMemo(() => (sel === group.id ? txs : txs.filter((t) => t.category_id === sel)), [sel, group.id, txs]);
+  const pick = (id: string) => {
+    setSel(id);
+    const url = new URL(window.location.href);
+    url.searchParams.set("c", id);
+    window.history.replaceState(window.history.state, "", url);
+  };
+  const own = net(txs.filter((t) => t.category_id === group.id));
+  return (
+    <>
+      <nav className="fn-subnav" aria-label="Підкатегорії">
+        <button type="button" onClick={() => pick(group.id)} className={`fn-chip${sel === group.id ? " on" : ""}`}>
+          {group.name} <b>{uah(net(txs))}</b>
+        </button>
+        {subs.map((sc) => {
+          const total = net(txs.filter((t) => t.category_id === sc.id));
+          if (total === 0 && sc.id !== sel) return null;
+          return (
+            <button type="button" key={sc.id} onClick={() => pick(sc.id)} className={`fn-chip${sel === sc.id ? " on" : ""}`}>
+              {sc.name} <b>{uah(total)}</b>
+            </button>
+          );
+        })}
+        {own !== 0 && <span className="fn-chip fn-chip-note">без підкатегорії · {uah(own)}</span>}
+      </nav>
+      {shown.length === 0 ? (
+        <p className="fn-empty" style={{ marginTop: 16 }}>Операцій не знайдено.</p>
+      ) : (
+        <TxDayList txs={shown} patterns={patterns} />
+      )}
+    </>
+  );
+}
 
 function amountView(t: FinTransaction) {
   switch (t.kind) {
@@ -29,7 +100,7 @@ export function TxCategories({ categories, children }: { categories: FinCategory
 }
 
 /** Рядок операції. Форма редагування з'являється лише відкритою — так сторінка з сотнями операцій лишається легкою. */
-export function TxRow({ tx, pattern }: { tx: FinTransaction; pattern: string }) {
+function TxRow({ tx, pattern }: { tx: FinTransaction; pattern: string }) {
   const [open, setOpen] = useState(false);
   const needsCategory = !tx.category && (tx.kind === "expense" || tx.kind === "income");
   const sub = [
