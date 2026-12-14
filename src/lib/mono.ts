@@ -58,18 +58,28 @@ export async function monoAccounts() {
   };
 }
 
-/** Прив'язати гривневі картки Monobank до рахунків сайту (black → «Mono Чорна», white → «Mono Біла»). */
+/**
+ * Прив'язати гривневі Чорну й Білу картки до рахунків сайту (black → «Mono Чорна», white → «Mono Біла»).
+ * Інші картки (валютні, «Зроблено в Україні», ФОП) не ведемо — так вирішила власниця.
+ */
 export async function monoConnect() {
   const client = await call<MonoClient>("/personal/client-info");
   const sql = db();
   const result = [];
-  for (const a of client.accounts.filter((x) => x.currencyCode === UAH && x.type !== "fop")) {
-    const name = ACCOUNT_NAMES[a.type] ?? `Mono ${a.type}`;
+  for (const a of client.accounts.filter((x) => x.currencyCode === UAH && x.type in ACCOUNT_NAMES)) {
+    const name = ACCOUNT_NAMES[a.type];
     await sql`
       insert into fin_accounts (name, source, external_id) values (${name}, 'mono', ${a.id})
       on conflict (lower(name)) do update set source = 'mono', external_id = excluded.external_id`;
     result.push({ type: a.type, account: name });
   }
+  // Прив'язки до інших карток (лишилися від попередньої версії) знімаємо;
+  // порожній рахунок, створений для такої картки, видаляємо.
+  const kept = client.accounts.filter((x) => x.currencyCode === UAH && x.type in ACCOUNT_NAMES).map((a) => a.id);
+  await sql`
+    delete from fin_accounts a where a.source = 'mono' and a.external_id is not null and a.external_id <> all(${kept}::text[])
+      and not exists (select 1 from fin_transactions t where t.account_id = a.id)`;
+  await sql`update fin_accounts set external_id = null where external_id is not null and external_id <> all(${kept}::text[])`;
   return result;
 }
 
