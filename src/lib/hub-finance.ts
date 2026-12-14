@@ -28,6 +28,7 @@ import {
   updateTransaction,
 } from "./data/finance";
 import { todayKyiv } from "./dates";
+import { monoAccounts, monoConnect, monoSetWebhook, monoSync } from "./mono";
 import { flag, HubError, need, orNotFound, readJson, validate } from "./hub";
 import { FIN_KINDS, finCategoryInput, finRecurringInput, finRecurringPatch, finRuleInput, finTxInput, finTxPatch } from "./schemas";
 import type { FinKind } from "./types";
@@ -71,7 +72,15 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
                                           next_date, installments_left (розстрочка), match (текст в описі банку,
                                           за яким операція сама позначає платіж сплаченим), note, active
   recurring update <id> '<json>' | recurring delete <id>
-  recurring paid <id> [<id операції>]     Позначити сплаченим: наступна дата зсувається`;
+  recurring paid <id> [<id операції>]     Позначити сплаченим: наступна дата зсувається
+
+  Monobank (потрібен MONO_TOKEN у змінних середовища сайту):
+  mono accounts                           Картки в банку і до яких рахунків сайту прив'язані (без номерів карток)
+  mono connect                            Прив'язати гривневі картки: black → «Mono Чорна», white → «Mono Біла»
+  mono webhook <адреса сайту>             Банк надсилатиме кожну нову операцію на сайт одразу
+  mono sync <рахунок> [--from РРРР-ММ-ДД] Підтягнути виписку (до 31 дня за раз; між запитами — хвилина).
+                                          Операції, внесені раніше зі скрінів, не дублюються, а отримують id банку.
+                                          next_from у відповіді — з якої дати продовжити наступним запитом.`;
 
 /** Копійки → гривні в усьому, що повертаємо (поля сум). */
 const MONEY_KEYS = new Set(["amount", "total", "prev", "spent", "income", "income_partner", "prev_spent", "avg_per_day", "can_per_day", "recurring_due"]);
@@ -225,6 +234,22 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
           return { deleted: a1 };
         case "apply":
           return applyRules();
+      }
+      break;
+
+    case "mono":
+      switch (action) {
+        case "accounts":
+          return monoAccounts();
+        case "connect":
+          return monoConnect();
+        case "webhook":
+          return monoSetWebhook(need(a1, "адресу сайту"));
+        case "sync": {
+          const from = flag(flags, "from");
+          if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new HubError("--from: РРРР-ММ-ДД");
+          return monoSync(need(a1, "рахунок"), from);
+        }
       }
       break;
 
