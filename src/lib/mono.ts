@@ -73,6 +73,13 @@ export async function monoConnect() {
       on conflict (lower(name)) do update set source = 'mono', external_id = excluded.external_id`;
     result.push({ type: a.type, account: name });
   }
+  // Прив'язки до інших карток (лишилися від попередньої версії) знімаємо;
+  // порожній рахунок, створений для такої картки, видаляємо.
+  const kept = client.accounts.filter((x) => x.currencyCode === UAH && x.type in ACCOUNT_NAMES).map((a) => a.id);
+  await sql`
+    delete from fin_accounts a where a.source = 'mono' and a.external_id is not null and a.external_id <> all(${kept}::text[])
+      and not exists (select 1 from fin_transactions t where t.account_id = a.id)`;
+  await sql`update fin_accounts set external_id = null where external_id is not null and external_id <> all(${kept}::text[])`;
   return result;
 }
 
