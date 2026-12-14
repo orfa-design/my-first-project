@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import type { FinAccount, FinCategory, FinKind } from "@/lib/types";
 import { addTxAction } from "./actions";
 import { ActionForm } from "./action-form";
@@ -15,23 +15,49 @@ const TABS = [
   { href: "/finance/categories", label: "Категорії" },
 ];
 
-export function Shell({ current, children }: { current: string; children: ReactNode }) {
+/** Оболонка розділу. З searchParams вкладки «Огляд» і «Операції» тримають вибраний місяць (?m=…). */
+export function Shell({ current, searchParams, children }: {
+  current: string;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+  children: ReactNode;
+}) {
   return (
     <div className={`fn ${finTitle.variable} ${finText.variable}`}>
       <main className="fn-wrap">
         <Link href="/" className="fn-back">← Усі розділи</Link>
         {children}
       </main>
-      <nav className="fn-tabs" aria-label="Фінанси">
-        <ul>
-          {TABS.map((t) => (
-            <li key={t.href}>
-              <Link href={t.href} aria-current={t.href === current ? "page" : undefined}>{t.label}</Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      {searchParams ? (
+        <Suspense fallback={<Tabs current={current} />}>
+          <MonthTabs current={current} searchParams={searchParams} />
+        </Suspense>
+      ) : (
+        <Tabs current={current} />
+      )}
     </div>
+  );
+}
+
+async function MonthTabs({ current, searchParams }: { current: string; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const raw = (await searchParams).m;
+  const m = Array.isArray(raw) ? raw[0] : raw;
+  return <Tabs current={current} month={m && /^\d{4}-\d{2}$/.test(m) ? m : undefined} />;
+}
+
+function Tabs({ current, month }: { current: string; month?: string }) {
+  return (
+    <nav className="fn-tabs" aria-label="Фінанси">
+      <ul>
+        {TABS.map((t) => {
+          const keepsMonth = month && (t.href === "/finance" || t.href === "/finance/transactions");
+          return (
+            <li key={t.href}>
+              <Link href={keepsMonth ? `${t.href}?m=${month}` : t.href} aria-current={t.href === current ? "page" : undefined}>{t.label}</Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }
 

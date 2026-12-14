@@ -68,8 +68,16 @@
 .fn-cat > summary::-webkit-details-marker { display: none; }
 .fn-cat[open] > summary { border-bottom-color: transparent; }
 .fn-subs { padding: 0 0 10px 20px; border-bottom: 1px solid #22221f; }
-.fn-subs li { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); padding: 4px 0; }
-.fn-subs a { display: inline-block; margin-top: 6px; font-size: 13px; color: var(--lime); }
+.fn-subs li a { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); padding: 6px 0; margin: 0; }
+.fn-subs li a span:last-child { color: var(--ink); }
+.fn-subs > a { display: inline-block; margin-top: 6px; font-size: 13px; color: var(--lime); }
+
+/* Перемикач вигляду огляду */
+.fn-view { display: flex; gap: 2px; background: var(--card); border-radius: 10px; padding: 2px; flex: none; }
+.fn-view button { font: inherit; font-family: var(--fn-text), sans-serif; font-size: 12px; color: var(--muted); background: none; border: 0;
+  padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+.fn-view button[aria-pressed="true"] { background: var(--lime); color: #121212; font-weight: 600; }
+.fn .fn-up { display: block; width: fit-content; font-size: 14px; color: var(--lime); margin: -4px 0 6px; }
 
 /* Платежі */
 .fn-dt { font-family: var(--fn-title), sans-serif; font-size: 16px; width: 38px; display: flex; flex-direction: column; align-items: center; line-height: 1.1; flex: none; }

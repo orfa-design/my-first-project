@@ -1,6 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { cookies } from "next/headers";
 import { requireSession } from "@/lib/auth";
 import {
   applyRules,
@@ -36,6 +37,13 @@ async function guarded(run: () => Promise<void>): Promise<FormState> {
     if (err instanceof FinRefError) return { error: err.message };
     throw err;
   }
+}
+
+/** Вигляд огляду: «groups» — за категоріями, «list» — витрати за датою. Запам'ятовується в cookie на рік. */
+export async function setViewAction(formData: FormData): Promise<void> {
+  await requireSession();
+  const view = formData.get("view") === "list" ? "list" : "groups";
+  (await cookies()).set("fn_view", view, { path: "/finance", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
 }
 
 /** Операція з форми «+» (готівка чи будь-що вручну). */
