@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { getMonthSummary, listAccounts, listCategories, shiftMonth } from "@/lib/data/finance";
+import { getMonthSummary, listAccounts, listCategories, listTransactions, shiftMonth } from "@/lib/data/finance";
 import { todayKyiv } from "@/lib/dates";
 import { uah } from "@/lib/money";
+import { setViewAction } from "./actions";
+import { TxDays } from "./tx-list";
 import { AddTx, Shell } from "./ui";
 
 // Огляд місяця: скільки витрачено, на що, з якою швидкістю і які платежі попереду.
@@ -18,7 +21,7 @@ const PALETTE = ["#d4ff3a", "#f2f2ee", "#ff7a59", "#7cc4ff", "#c59bff", "#ffd36b
 
 export default function FinancePage({ searchParams }: PageProps<"/finance">) {
   return (
-    <Shell current="/finance">
+    <Shell current="/finance" searchParams={searchParams}>
       <Suspense fallback={<p className="fn-muted">Завантажую…</p>}>
         <Overview searchParams={searchParams} />
       </Suspense>
@@ -33,7 +36,15 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
   const thisMonth = today.slice(0, 7);
   const raw = Array.isArray(params.m) ? params.m[0] : params.m;
   const month = raw && /^\d{4}-\d{2}$/.test(raw) && raw <= thisMonth ? raw : thisMonth;
-  const [s, categories, accounts] = await Promise.all([getMonthSummary(month, today), listCategories(), listAccounts()]);
+  // Вигляд «Куди йдуть гроші»: за категоріями (типово) чи витрати за датою — як вибрала востаннє.
+  const view = (await cookies()).get("fn_view")?.value === "list" ? "list" : "groups";
+  const [s, categories, accounts, txs] = await Promise.all([
+    getMonthSummary(month, today),
+    listCategories(),
+    listAccounts(),
+    view === "list" ? listTransactions({ month }) : Promise.resolve([]),
+  ]);
+  const spending = txs.filter((t) => t.kind === "expense" || t.kind === "refund");
 
   const [y, m] = month.split("-").map(Number);
   const isCurrent = month === thisMonth;
@@ -108,11 +119,21 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
       )}
 
       <section className="fn-sec">
-        <h2>Куди йдуть гроші</h2>
+        <h2>
+          Куди йдуть гроші
+          {!empty && (
+            <form action={setViewAction} className="fn-view">
+              <button name="view" value="groups" aria-pressed={view === "groups"}>Категорії</button>
+              <button name="view" value="list" aria-pressed={view === "list"}>За датою</button>
+            </form>
+          )}
+        </h2>
         {empty ? (
           <p className="fn-empty">
             Цього місяця ще нічого не записано. Надішли Claude скріни з банку або натисни «+», щоб додати витрату готівкою.
           </p>
+        ) : view === "list" ? (
+          <TxDays txs={spending} categories={categories} />
         ) : (
           <>
             {shares.length > 0 && (
@@ -153,8 +174,10 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
                           <ul>
                             {g.subs.map((x) => (
                               <li key={x.id}>
-                                <span>{x.name}</span>
-                                <span>{uah(x.total)}</span>
+                                <Link href={`/finance/transactions?m=${month}&c=${x.id}`}>
+                                  <span>{x.name}</span>
+                                  <span>{uah(x.total)}</span>
+                                </Link>
                               </li>
                             ))}
                           </ul>

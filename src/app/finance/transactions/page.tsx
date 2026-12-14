@@ -2,21 +2,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { listAccounts, listCategories, listTransactions, rulePatternFrom, shiftMonth } from "@/lib/data/finance";
+import { listAccounts, listCategories, listTransactions, shiftMonth } from "@/lib/data/finance";
 import { todayKyiv } from "@/lib/dates";
-import { uah, uahInput } from "@/lib/money";
 import { FIN_KINDS } from "@/lib/schemas";
-import type { FinCategory, FinKind, FinTransaction } from "@/lib/types";
-import { deleteTxAction, updateTxAction } from "../actions";
-import { ActionForm, DeleteButton } from "../action-form";
-import { AddTx, CategorySelect, KIND_LABELS, KindPicker, Shell } from "../ui";
+import type { FinKind } from "@/lib/types";
+import { TxDays } from "../tx-list";
+import { AddTx, KIND_LABELS, Shell } from "../ui";
 
 // Усі операції: по днях, з пошуком і фільтрами. Торкнутися операції — змінити категорію, тип, нотатку.
 
 export const metadata: Metadata = { title: "Операції" };
 
 const MONTHS = ["січень", "лютий", "березень", "квітень", "травень", "червень", "липень", "серпень", "вересень", "жовтень", "листопад", "грудень"];
-const dayLabel = new Intl.DateTimeFormat("uk-UA", { weekday: "short", day: "numeric", month: "long", timeZone: "UTC" });
 
 type Params = Awaited<PageProps<"/finance/transactions">["searchParams"]>;
 const one = (p: Params, key: string) => {
@@ -26,7 +23,7 @@ const one = (p: Params, key: string) => {
 
 export default function TransactionsPage({ searchParams }: PageProps<"/finance/transactions">) {
   return (
-    <Shell current="/finance/transactions">
+    <Shell current="/finance/transactions" searchParams={searchParams}>
       <Suspense fallback={<p className="fn-muted">Завантажую…</p>}>
         <Transactions searchParams={searchParams} />
       </Suspense>
@@ -55,8 +52,6 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
     listAccounts(),
   ]);
 
-  const byDay = new Map<string, FinTransaction[]>();
-  for (const t of txs) byDay.set(t.occurred_on, [...(byDay.get(t.occurred_on) ?? []), t]);
   const category = categoryId ? categories.find((c) => c.id === categoryId) : undefined;
   const [y, m] = month.split("-").map(Number);
   const link = (extra: Record<string, string | undefined>) => {
@@ -67,6 +62,9 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
 
   return (
     <>
+      {!allTime && (category || kind) && (
+        <Link href={`/finance?m=${month}`} className="fn-up">‹ Огляд · {MONTHS[m - 1]}</Link>
+      )}
       {allTime ? (
         <h1 className="fn-title">{uncategorized ? "Нерозібране" : review ? "Перевірити" : "Пошук"}</h1>
       ) : (
@@ -94,107 +92,9 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
         </p>
       )}
 
-      {[...byDay.entries()].map(([day, list]) => {
-        const net = list.reduce((s, t) => s + (t.kind === "expense" ? t.amount : t.kind === "refund" ? -t.amount : 0), 0);
-        return (
-          <section key={day}>
-            <div className="fn-day">
-              <span>{dayLabel.format(new Date(`${day}T00:00:00Z`))}</span>
-              {net > 0 && <span>−{uah(net)}</span>}
-            </div>
-            <ul>
-              {list.map((t) => (
-                <TxRow key={t.id} tx={t} categories={categories} />
-              ))}
-            </ul>
-          </section>
-        );
-      })}
+      <TxDays txs={txs} categories={categories} />
 
       <AddTx categories={categories} accounts={accounts} today={today} />
     </>
-  );
-}
-
-function amountView(t: FinTransaction) {
-  switch (t.kind) {
-    case "expense":
-      return <b>{uah(t.amount, { exact: true, sign: "−" })}</b>;
-    case "income":
-    case "refund":
-      return <b className="in">{uah(t.amount, { exact: true, sign: "+" })}</b>;
-    case "transfer":
-      return <b className="tr">⇄ {uah(t.amount, { exact: true })}</b>;
-    case "ignored":
-      return <b className="ig">{uah(t.amount, { exact: true })}</b>;
-  }
-}
-
-function TxRow({ tx, categories }: { tx: FinTransaction; categories: FinCategory[] }) {
-  const needsCategory = !tx.category && (tx.kind === "expense" || tx.kind === "income");
-  const sub = [
-    tx.kind === "transfer" || tx.kind === "ignored" || tx.kind === "refund" ? KIND_LABELS[tx.kind] : null,
-    tx.category,
-    tx.from_partner ? "від чоловіка" : null,
-    tx.account,
-    tx.occurred_time,
-  ].filter(Boolean);
-  return (
-    <li>
-      <details className="fn-tx">
-        <summary className="fn-row">
-          <span className="n">
-            {tx.description || tx.note || KIND_LABELS[tx.kind]}
-            <small>
-              {needsCategory && <span className="fn-tag">Нерозібране · </span>}
-              {tx.needs_review && <span className="fn-flag">перевірити · </span>}
-              {sub.join(" · ")}
-            </small>
-          </span>
-          {amountView(tx)}
-        </summary>
-        <div className="fn-edit">
-          <ActionForm action={updateTxAction.bind(null, tx.id)}>
-            <KindPicker value={tx.kind} kinds={["expense", "income", "refund", "transfer", "ignored"]} />
-            <label>
-              Категорія
-              <CategorySelect categories={categories} value={tx.category_id} />
-            </label>
-            <label className="check">
-              <input type="checkbox" name="remember" defaultChecked={needsCategory} /> Запам&apos;ятати для схожих
-            </label>
-            <label>
-              …якщо опис містить
-              <input name="rule_pattern" defaultValue={rulePatternFrom(tx.description)} />
-            </label>
-            <div className="two">
-              <label>
-                Сума, ₴
-                <input name="amount" inputMode="decimal" defaultValue={uahInput(tx.amount)} required />
-              </label>
-              <label>
-                Дата
-                <input type="date" name="date" defaultValue={tx.occurred_on} required />
-              </label>
-            </div>
-            <label>
-              Опис
-              <input name="description" defaultValue={tx.description} />
-            </label>
-            <label>
-              Нотатка
-              <input name="note" defaultValue={tx.note ?? ""} />
-            </label>
-            <label className="check">
-              <input type="checkbox" name="from_partner" defaultChecked={tx.from_partner} /> Дохід від чоловіка
-            </label>
-            <div className="fn-actions">
-              <button className="fn-btn">Зберегти</button>
-              <DeleteButton action={deleteTxAction.bind(null, tx.id)} message={`Видалити «${tx.description || "операцію"}»?`} />
-            </div>
-          </ActionForm>
-        </div>
-      </details>
-    </li>
   );
 }
