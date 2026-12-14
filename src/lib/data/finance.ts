@@ -1,0 +1,588 @@
+import type postgres from "postgres";
+import { db } from "../db";
+import { addDays, daysBetween } from "../dates";
+import { isUuid } from "../ids";
+import type {
+  FinCategoryInput,
+  FinRecurringInput,
+  FinRecurringPatch,
+  FinRuleInput,
+  FinTxInput,
+  FinTxPatch,
+} from "../schemas";
+import type { FinAccount, FinCategory, FinKind, FinRecurring, FinRule, FinTransaction } from "../types";
+
+// Фінанси (docs/FINANCE.md): операції, категорії у два рівні, правила, регулярні платежі, огляд місяця.
+// Усі суми — у копійках.
+
+/** Не знайдено те, на що посилаються (категорію, рахунок, запис) або посилання неоднозначне. */
+export class FinRefError extends Error {}
+
+// ───────────── Місяці
+
+/** «2026-12» → перший день місяця й перший день наступного. */
+export function monthRange(month: string): { start: string; end: string; days: number } {
+  const [y, m] = month.split("-").map(Number);
+  const start = `${month}-01`;
+  const end = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+  return { start, end, days: daysBetween(start, end) };
+}
+
+export function shiftMonth(month: string, by: number): string {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 7);
+}
+
+/** Та сама дата через n місяців; 31 → останній день коротшого місяця. */
+export function addMonths(isoDate: string, n: number): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10);
+}
+
+// ───────────── Рахунки
+
+export async function listAccounts(): Promise<FinAccount[]> {
+  return db()<FinAccount[]>`select id, name, source from fin_accounts order by created_at, name`;
+}
+
+/** Рахунок за назвою (без регістру); новий створюється. */
+async function accountId(sql: postgres.Sql, name: string | null | undefined): Promise<string | null | undefined> {
+  if (name === undefined) return undefined;
+  if (name === null) return null;
+  if (isUuid(name)) return name;
+  const [row] = await sql<{ id: string }[]>`
+    insert into fin_accounts (name) values (${name})
+    on conflict (lower(name)) do update set name = fin_accounts.name
+    returning id`;
+  return row.id;
+}
+
+// ───────────── Категорії
+
+export async function listCategories(): Promise<FinCategory[]> {
+  return db()<FinCategory[]>`
+    select c.id, c.name, c.kind, c.parent_id,
+      case when p.id is null then c.name else p.name || ' / ' || c.name end as path,
+      (select count(*) from fin_transactions t where t.category_id = c.id)::int as uses
+    from fin_categories c left join fin_categories p on p.id = c.parent_id
+    order by c.kind, lower(coalesce(p.name, c.name)), c.parent_id nulls first, lower(c.name)`;
+}
+
+/**
+ * Категорія за посиланням: id, «Група / Підкатегорія» або назва (група чи підкатегорія).
+ * kind обмежує пошук, якщо назва є і серед витрат, і серед доходів.
+ */
+export async function resolveCategory(ref: string, kind?: "expense" | "income"): Promise<FinCategory> {
+  const all = await listCategories();
+  if (isUuid(ref)) {
+    const byId = all.find((c) => c.id === ref);
+    if (!byId) throw new FinRefError(`Категорію ${ref} не знайдено`);
+    return byId;
+  }
+  const norm = (s: string) => s.trim().toLowerCase().replace(/\s*\/\s*/g, " / ");
+  const want = norm(ref);
+  let found = all.filter((c) => norm(c.path) === want);
+  if (!found.length) found = all.filter((c) => c.name.toLowerCase() === want);
+  if (found.length > 1 && kind) found = found.filter((c) => c.kind === kind);
+  if (found.length === 1) return found[0];
+  if (found.length > 1) throw new FinRefError(`Категорія «${ref}» неоднозначна: ${found.map((c) => c.path).join(", ")}`);
+  throw new FinRefError(`Категорію «${ref}» не знайдено. Створіть її: fin category add`);
+}
+
+/** Категорії доходів — для доходів; решта (витрати, повернення) — категорії витрат. */
+const kindOfTx = (kind: FinKind | undefined | null) => (kind === "income" ? "income" : "expense");
+
+export async function createCategory(input: FinCategoryInput): Promise<FinCategory> {
+  const sql = db();
+  let parentId: string | null = null;
+  if (input.parent) {
+    // Група: наявна з такою назвою або нова.
+    const [group] = await sql<{ id: string }[]>`
+      select id from fin_categories
+      where kind = ${input.kind} and parent_id is null and lower(name) = lower(${input.parent})`;
+    parentId = group?.id ?? (await sql<{ id: string }[]>`
+      insert into fin_categories (name, kind) values (${input.parent}, ${input.kind}) returning id`)[0].id;
+  }
+  const [existing] = await sql<{ id: string }[]>`
+    select id from fin_categories
+    where kind = ${input.kind} and parent_id is not distinct from ${parentId} and lower(name) = lower(${input.name})`;
+  const id =
+    existing?.id ??
+    (await sql<{ id: string }[]>`
+      insert into fin_categories (name, kind, parent_id) values (${input.name}, ${input.kind}, ${parentId}) returning id`)[0].id;
+  return (await listCategories()).find((c) => c.id === id)!;
+}
+
+/** Перейменувати; якщо поруч уже є категорія з такою назвою — категорії зливаються. */
+export async function renameCategory(id: string, name: string): Promise<FinCategory> {
+  const sql = db();
+  const merged = await sql.begin(async (tx) => {
+    const [cat] = await tx<{ id: string; kind: string; parent_id: string | null }[]>`
+      select id, kind, parent_id from fin_categories where id = ${id}`;
+    if (!cat) throw new FinRefError("Категорію не знайдено");
+    const [into] = await tx<{ id: string }[]>`
+      select id from fin_categories
+      where kind = ${cat.kind} and parent_id is not distinct from ${cat.parent_id} and lower(name) = lower(${name}) and id <> ${id}`;
+    if (!into) {
+      await tx`update fin_categories set name = ${name} where id = ${id}`;
+      return id;
+    }
+    await mergeInto(tx, id, into.id);
+    return into.id;
+  });
+  return (await listCategories()).find((c) => c.id === merged)!;
+}
+
+/** Злити категорію from в into: операції, правила, платежі й підкатегорії переходять. */
+export async function mergeCategory(fromId: string, intoId: string): Promise<FinCategory> {
+  if (fromId === intoId) throw new FinRefError("Це та сама категорія");
+  await db().begin((tx) => mergeInto(tx, fromId, intoId));
+  return (await listCategories()).find((c) => c.id === intoId)!;
+}
+
+async function mergeInto(tx: postgres.TransactionSql, fromId: string, intoId: string) {
+  await tx`update fin_transactions set category_id = ${intoId} where category_id = ${fromId}`;
+  await tx`update fin_recurring set category_id = ${intoId} where category_id = ${fromId}`;
+  await tx`update fin_rules set category_id = ${intoId} where category_id = ${fromId}`;
+  // Підкатегорії переносяться; однойменні — зливаються рекурсивно.
+  const children = await tx<{ id: string; name: string }[]>`select id, name from fin_categories where parent_id = ${fromId}`;
+  for (const child of children) {
+    const [twin] = await tx<{ id: string }[]>`
+      select id from fin_categories where parent_id = ${intoId} and lower(name) = lower(${child.name})`;
+    if (twin) await mergeInto(tx, child.id, twin.id);
+    else await tx`update fin_categories set parent_id = ${intoId} where id = ${child.id}`;
+  }
+  await tx`delete from fin_categories where id = ${fromId}`;
+}
+
+/** Перенести в іншу групу (parent — назва чи id групи) або зробити групою (null). */
+export async function moveCategory(id: string, parent: string | null): Promise<FinCategory> {
+  const sql = db();
+  const all = await listCategories();
+  const cat = all.find((c) => c.id === id);
+  if (!cat) throw new FinRefError("Категорію не знайдено");
+  let parentId: string | null = null;
+  if (parent) {
+    const group = all.find((c) => c.kind === cat.kind && !c.parent_id && (c.id === parent || c.name.toLowerCase() === parent.trim().toLowerCase()));
+    parentId = group?.id ?? (await createCategory({ name: parent, kind: cat.kind, parent: null })).id;
+    if (parentId === id) throw new FinRefError("Категорія не може бути у власній групі");
+    if (all.some((c) => c.parent_id === id)) throw new FinRefError("У категорії є підкатегорії — спершу перенесіть їх");
+  }
+  const [twin] = await sql<{ id: string }[]>`
+    select id from fin_categories
+    where kind = ${cat.kind} and parent_id is not distinct from ${parentId} and lower(name) = lower(${cat.name}) and id <> ${id}`;
+  if (twin) return mergeCategory(id, twin.id);
+  await sql`update fin_categories set parent_id = ${parentId} where id = ${id}`;
+  return (await listCategories()).find((c) => c.id === id)!;
+}
+
+/** Видалити; операції стають «Нерозібраними». Групу з підкатегоріями — не можна. */
+export async function deleteCategory(id: string): Promise<void> {
+  const sql = db();
+  const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from fin_categories where parent_id = ${id}`;
+  if (n) throw new FinRefError("У групі є підкатегорії — спершу перенесіть або видаліть їх");
+  await sql`delete from fin_categories where id = ${id}`;
+}
+
+// ───────────── Правила
+
+export async function listRules(): Promise<FinRule[]> {
+  return db()<FinRule[]>`
+    select r.id, r.pattern, r.category_id, r.kind,
+      case when p.id is null then c.name else p.name || ' / ' || c.name end as category
+    from fin_rules r
+    left join fin_categories c on c.id = r.category_id
+    left join fin_categories p on p.id = c.parent_id
+    order by r.pattern`;
+}
+
+/** Додати чи оновити правило з тим самим шаблоном. */
+export async function saveRule(input: FinRuleInput): Promise<FinRule> {
+  const categoryId = input.category ? (await resolveCategory(input.category, kindOfTx(input.kind ?? undefined))).id : null;
+  if (!categoryId && !input.kind) throw new FinRefError("Правило має задавати категорію або тип");
+  const sql = db();
+  const [{ id }] = await sql<{ id: string }[]>`
+    insert into fin_rules (pattern, category_id, kind) values (${input.pattern}, ${categoryId}, ${input.kind ?? null})
+    on conflict (pattern) do update set category_id = excluded.category_id, kind = excluded.kind
+    returning id`;
+  return (await listRules()).find((r) => r.id === id)!;
+}
+
+export async function deleteRule(id: string): Promise<void> {
+  await db()`delete from fin_rules where id = ${id}`;
+}
+
+/** Найдовший шаблон, що міститься в описі. */
+async function matchRule(sql: postgres.Sql, description: string): Promise<{ category_id: string | null; kind: FinKind | null } | null> {
+  if (!description.trim()) return null;
+  const [rule] = await sql<{ category_id: string | null; kind: FinKind | null }[]>`
+    select category_id, kind from fin_rules
+    where position(pattern in lower(${description})) > 0
+    order by length(pattern) desc limit 1`;
+  return rule ?? null;
+}
+
+/** Застосувати правила до операцій без категорії. Повертає, скільки розкладено. */
+export async function applyRules(): Promise<{ categorized: number }> {
+  const sql = db();
+  const rows = await sql<{ id: string; description: string; kind: FinKind }[]>`
+    select id, description, kind from fin_transactions
+    where category_id is null and kind in ('expense', 'refund', 'income')`;
+  let categorized = 0;
+  for (const row of rows) {
+    const rule = await matchRule(sql, row.description);
+    if (!rule) continue;
+    await sql`update fin_transactions set
+      category_id = ${rule.category_id}, kind = ${rule.kind ?? row.kind}, updated_at = now()
+      where id = ${row.id}`;
+    categorized++;
+  }
+  return { categorized };
+}
+
+// ───────────── Операції
+
+const txColumns = (sql: postgres.Sql) => sql`
+  t.id, t.occurred_on, to_char(t.occurred_time, 'HH24:MI') as occurred_time, t.amount::int as amount, t.kind,
+  t.account_id, a.name as account, t.description, t.mcc, t.category_id,
+  case when p.id is null then c.name else p.name || ' / ' || c.name end as category,
+  t.from_partner, t.note, t.source, t.recurring_id, t.needs_review`;
+
+const txFrom = (sql: postgres.Sql) => sql`
+  fin_transactions t
+  left join fin_accounts a on a.id = t.account_id
+  left join fin_categories c on c.id = t.category_id
+  left join fin_categories p on p.id = c.parent_id`;
+
+export type TxFilter = {
+  month?: string;
+  /** Категорія або група (з підкатегоріями). */
+  categoryId?: string;
+  uncategorized?: boolean;
+  kind?: FinKind;
+  q?: string;
+  needsReview?: boolean;
+  limit?: number;
+};
+
+export async function listTransactions(f: TxFilter = {}): Promise<FinTransaction[]> {
+  const sql = db();
+  const range = f.month ? monthRange(f.month) : null;
+  return sql<FinTransaction[]>`
+    select ${txColumns(sql)} from ${txFrom(sql)}
+    where true
+      ${range ? sql`and t.occurred_on >= ${range.start} and t.occurred_on < ${range.end}` : sql``}
+      ${f.categoryId ? sql`and (t.category_id = ${f.categoryId} or c.parent_id = ${f.categoryId})` : sql``}
+      ${f.uncategorized ? sql`and t.category_id is null and t.kind in ('expense', 'income')` : sql``}
+      ${f.kind ? sql`and t.kind = ${f.kind}` : sql``}
+      ${f.needsReview ? sql`and t.needs_review` : sql``}
+      ${f.q ? sql`and (t.description ilike ${"%" + f.q + "%"} or t.note ilike ${"%" + f.q + "%"})` : sql``}
+    order by t.occurred_on desc, t.occurred_time desc nulls last, t.created_at desc
+    limit ${f.limit ?? 500}`;
+}
+
+export async function getTransaction(id: string): Promise<FinTransaction | null> {
+  const sql = db();
+  const [row] = await sql<FinTransaction[]>`select ${txColumns(sql)} from ${txFrom(sql)} where t.id = ${id}`;
+  return row ?? null;
+}
+
+/** Ймовірні дублікати: той самий день і сума, той самий рахунок (якщо відомий) і схожий опис. */
+export async function findDuplicateTransactions(input: { date: string; amount: number; account?: string | null; description?: string }): Promise<FinTransaction[]> {
+  const sql = db();
+  const acc = input.account ? await accountId(sql, input.account) : null;
+  const desc = (input.description ?? "").trim().toLowerCase();
+  const rows = await sql<FinTransaction[]>`
+    select ${txColumns(sql)} from ${txFrom(sql)}
+    where t.occurred_on = ${input.date} and t.amount = ${input.amount}
+      ${acc ? sql`and (t.account_id = ${acc} or t.account_id is null)` : sql``}`;
+  return rows.filter((r) => {
+    const d = r.description.trim().toLowerCase();
+    return !desc || !d || d === desc || d.includes(desc) || desc.includes(d);
+  });
+}
+
+/** Поля операції для бази: назви категорії й рахунку → id, дата → occurred_on. */
+async function txRow(sql: postgres.Sql, input: FinTxPatch & { external_id?: string | null }) {
+  const { date, time, account, category, ...rest } = input;
+  const row: Record<string, unknown> = { ...rest };
+  if (date !== undefined) row.occurred_on = date;
+  if (time !== undefined) row.occurred_time = time;
+  const acc = await accountId(sql, account);
+  if (acc !== undefined) row.account_id = acc;
+  if (category !== undefined) row.category_id = category ? (await resolveCategory(category, kindOfTx(input.kind))).id : null;
+  return row;
+}
+
+export type CreateTxResult = { created: FinTransaction } | { duplicates: FinTransaction[] };
+
+/** Додати операцію. Без force — відмова, якщо схожа вже є. Без категорії — пробуємо правила. */
+export async function createTransaction(input: FinTxInput, opts: { force?: boolean } = {}): Promise<CreateTxResult> {
+  const sql = db();
+  if (input.external_id) {
+    const [same] = await sql<{ id: string }[]>`select id from fin_transactions where external_id = ${input.external_id}`;
+    if (same) return { duplicates: [(await getTransaction(same.id))!] };
+  }
+  if (!opts.force) {
+    const dups = await findDuplicateTransactions({ date: input.date, amount: input.amount, account: input.account, description: input.description });
+    if (dups.length) return { duplicates: dups };
+  }
+  const row = await txRow(sql, input);
+  if (!row.category_id && input.kind !== "transfer" && input.kind !== "ignored") {
+    const rule = await matchRule(sql, input.description);
+    if (rule) {
+      row.category_id = rule.category_id;
+      if (rule.kind) row.kind = rule.kind;
+    }
+  }
+  const [{ id }] = await sql<{ id: string }[]>`insert into fin_transactions ${sql(row)} returning id`;
+  if (!input.recurring_id && row.kind === "expense") await linkRecurring(sql, id);
+  else if (input.recurring_id) await advanceRecurring(sql, input.recurring_id);
+  return { created: (await getTransaction(id))! };
+}
+
+export async function updateTransaction(id: string, patch: FinTxPatch): Promise<FinTransaction | null> {
+  const sql = db();
+  const row = await txRow(sql, patch);
+  if (Object.keys(row).length) await sql`update fin_transactions set ${sql(row)}, updated_at = now() where id = ${id}`;
+  return getTransaction(id);
+}
+
+export async function deleteTransaction(id: string): Promise<void> {
+  await db()`delete from fin_transactions where id = ${id}`;
+}
+
+/** Поставити категорію; rule — шаблон, за яким наступні такі операції розкладуться самі. */
+export async function categorize(id: string, category: string, rule?: string | null): Promise<FinTransaction | null> {
+  const tx = await getTransaction(id);
+  if (!tx) return null;
+  const cat = await resolveCategory(category, kindOfTx(tx.kind));
+  const sql = db();
+  await sql`update fin_transactions set category_id = ${cat.id}, needs_review = false, updated_at = now() where id = ${id}`;
+  if (rule && rule.trim().length > 1) {
+    await saveRule({ pattern: rule.trim().toLowerCase(), category: cat.id, kind: null });
+    await applyRules();
+  }
+  return getTransaction(id);
+}
+
+/** Шаблон правила з опису банку: без цифр, зайвих пробілів і хвостів на кшталт «*1234». */
+export function rulePatternFrom(description: string): string {
+  return description
+    .toLowerCase()
+    .replace(/[*#№]\s*\d+/g, "")
+    .replace(/\d{3,}/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// ───────────── Регулярні платежі
+
+const recColumns = (sql: postgres.Sql) => sql`
+  r.id, r.title, r.amount::int as amount, r.category_id,
+  case when p.id is null then c.name else p.name || ' / ' || c.name end as category,
+  r.every_months, r.next_date, r.installments_left, r.match, r.note, r.active`;
+
+const recFrom = (sql: postgres.Sql) => sql`
+  fin_recurring r
+  left join fin_categories c on c.id = r.category_id
+  left join fin_categories p on p.id = c.parent_id`;
+
+export async function listRecurring(): Promise<FinRecurring[]> {
+  const sql = db();
+  return sql<FinRecurring[]>`select ${recColumns(sql)} from ${recFrom(sql)} order by r.active desc, r.next_date, lower(r.title)`;
+}
+
+export async function getRecurring(id: string): Promise<FinRecurring | null> {
+  const sql = db();
+  const [row] = await sql<FinRecurring[]>`select ${recColumns(sql)} from ${recFrom(sql)} where r.id = ${id}`;
+  return row ?? null;
+}
+
+async function recurringRow(input: FinRecurringPatch) {
+  const { category, ...rest } = input;
+  const row: Record<string, unknown> = { ...rest };
+  if (category !== undefined) row.category_id = category ? (await resolveCategory(category, "expense")).id : null;
+  return row;
+}
+
+export async function createRecurring(input: FinRecurringInput): Promise<FinRecurring> {
+  const sql = db();
+  const [{ id }] = await sql<{ id: string }[]>`insert into fin_recurring ${sql(await recurringRow(input))} returning id`;
+  return (await getRecurring(id))!;
+}
+
+export async function updateRecurring(id: string, patch: FinRecurringPatch): Promise<FinRecurring | null> {
+  const sql = db();
+  const row = await recurringRow(patch);
+  if (Object.keys(row).length) await sql`update fin_recurring set ${sql(row)}, updated_at = now() where id = ${id}`;
+  return getRecurring(id);
+}
+
+export async function deleteRecurring(id: string): Promise<void> {
+  await db()`delete from fin_recurring where id = ${id}`;
+}
+
+/** Платіж сплачено: наступна дата зсувається, розстрочка зменшується (на 0 — платіж вимикається). */
+async function advanceRecurring(sql: postgres.Sql, id: string) {
+  const [r] = await sql<{ next_date: string; every_months: number; installments_left: number | null }[]>`
+    select next_date, every_months, installments_left from fin_recurring where id = ${id}`;
+  if (!r) return;
+  const left = r.installments_left === null ? null : Math.max(0, r.installments_left - 1);
+  await sql`update fin_recurring set
+    next_date = ${addMonths(r.next_date, r.every_months)}, installments_left = ${left},
+    active = ${left === null || left > 0}, updated_at = now()
+    where id = ${id}`;
+}
+
+/** Позначити сплаченим (вручну); txId — операція, якою сплачено. */
+export async function markRecurringPaid(id: string, txId?: string): Promise<FinRecurring | null> {
+  const sql = db();
+  if (txId) await sql`update fin_transactions set recurring_id = ${id} where id = ${txId}`;
+  await advanceRecurring(sql, id);
+  return getRecurring(id);
+}
+
+/** Нова витрата схожа на регулярний платіж (текст match в описі, дата поруч) — прив'язати й зсунути дату. */
+async function linkRecurring(sql: postgres.Sql, txId: string) {
+  const [tx] = await sql<{ description: string; occurred_on: string }[]>`
+    select description, occurred_on from fin_transactions where id = ${txId}`;
+  if (!tx?.description) return;
+  const [r] = await sql<{ id: string }[]>`
+    select id from fin_recurring
+    where active and match is not null and position(match in lower(${tx.description})) > 0
+      and next_date between ${addDays(tx.occurred_on, -12)} and ${addDays(tx.occurred_on, 12)}
+    order by abs(next_date - ${tx.occurred_on}::date) limit 1`;
+  if (!r) return;
+  await sql`update fin_transactions set recurring_id = ${r.id} where id = ${txId}`;
+  await advanceRecurring(sql, r.id);
+}
+
+// ───────────── Огляд місяця
+
+export type FinGroupSummary = {
+  id: string | null;
+  name: string;
+  total: number;
+  prev: number;
+  subs: { id: string; name: string; total: number }[];
+};
+
+export type FinMonthSummary = {
+  month: string;
+  spent: number;
+  income: number;
+  income_partner: number;
+  prev_spent: number;
+  groups: FinGroupSummary[];
+  pace: {
+    /** Днів, що минули (у поточному) або всього (у минулому). */
+    elapsed: number;
+    days: number;
+    avg_per_day: number | null;
+    /** Можна на день до кінця місяця (лише поточний місяць і якщо є дохід). */
+    can_per_day: number | null;
+    days_left: number | null;
+  };
+  /** Ще мають піти цього місяця регулярні платежі. */
+  recurring_due: number;
+  upcoming: (FinRecurring & { overdue: boolean })[];
+  uncategorized: number;
+  needs_review: number;
+};
+
+export async function getMonthSummary(month: string, today: string): Promise<FinMonthSummary> {
+  const sql = db();
+  const cur = monthRange(month);
+  const prev = monthRange(shiftMonth(month, -1));
+
+  // Витрати за категоріями: повернення (refund) віднімаються від своєї категорії.
+  const spentBy = (r: { start: string; end: string }) => sql<{ category_id: string | null; refund_only: boolean; total: string }[]>`
+    select category_id, bool_and(kind = 'refund') and category_id is null as refund_only,
+      sum(case when kind = 'refund' then -amount else amount end)::text as total
+    from fin_transactions
+    where occurred_on >= ${r.start} and occurred_on < ${r.end} and kind in ('expense', 'refund')
+    group by category_id, (kind = 'refund' and category_id is null)`;
+  const [totals, rows, prevRows, cats, recurring, [counts]] = await Promise.all([
+    sql<{ kind: string; partner: boolean; total: string }[]>`
+      select kind, from_partner as partner, sum(amount)::text as total from fin_transactions
+      where occurred_on >= ${cur.start} and occurred_on < ${cur.end} and kind in ('expense', 'refund', 'income')
+      group by 1, 2`,
+    spentBy(cur),
+    spentBy(prev),
+    listCategories(),
+    listRecurring(),
+    sql<{ uncategorized: number; needs_review: number }[]>`
+      select count(*) filter (where category_id is null and kind in ('expense', 'income'))::int as uncategorized,
+        count(*) filter (where needs_review)::int as needs_review
+      from fin_transactions`,
+  ]);
+
+  const sum = (kind: string, partner?: boolean) =>
+    totals.filter((t) => t.kind === kind && (partner === undefined || t.partner === partner)).reduce((s, t) => s + Number(t.total), 0);
+  const spent = sum("expense") - sum("refund");
+  const income = sum("income");
+
+  // Групи: підкатегорії згортаються в батьківську; без категорії — «Нерозібране»,
+  // повернення без категорії (друзі за спільне) — окремим рядком «Повернення» з мінусом.
+  const byId = new Map(cats.map((c) => [c.id, c]));
+  const groups = new Map<string, FinGroupSummary>();
+  const keyOf = (r: { category_id: string | null; refund_only: boolean }) => {
+    const cat = r.category_id ? byId.get(r.category_id) : undefined;
+    return { cat, key: cat ? (cat.parent_id ?? cat.id) : r.refund_only ? "refund" : "none" };
+  };
+  for (const r of rows) {
+    const { cat, key } = keyOf(r);
+    if (!groups.has(key)) {
+      const g = byId.get(key);
+      groups.set(key, { id: g ? key : null, name: g?.name ?? (key === "refund" ? "Повернення" : "Нерозібране"), total: 0, prev: 0, subs: [] });
+    }
+    const g = groups.get(key)!;
+    g.total += Number(r.total);
+    if (cat?.parent_id) {
+      const sub = g.subs.find((s) => s.id === cat.id);
+      if (sub) sub.total += Number(r.total);
+      else g.subs.push({ id: cat.id, name: cat.name, total: Number(r.total) });
+    }
+  }
+  for (const r of prevRows) {
+    const g = groups.get(keyOf(r).key);
+    if (g) g.prev += Number(r.total);
+  }
+  const prevSpent = prevRows.reduce((s, r) => s + Number(r.total), 0);
+
+  // Темп.
+  const isCurrent = today >= cur.start && today < cur.end;
+  const isPast = today >= cur.end;
+  const elapsed = isCurrent ? daysBetween(cur.start, today) + 1 : isPast ? cur.days : 0;
+  const daysLeft = isCurrent ? cur.days - elapsed + 1 : null;
+  const active = recurring.filter((r) => r.active);
+  const recurringDue = isCurrent || !isPast ? active.filter((r) => r.next_date < cur.end).reduce((s, r) => s + r.amount, 0) : 0;
+  const canPerDay =
+    isCurrent && income > 0 && daysLeft ? Math.max(0, Math.floor((income - spent - recurringDue) / daysLeft)) : null;
+
+  const horizon = addDays(today, 45);
+  return {
+    month,
+    spent,
+    income,
+    income_partner: sum("income", true),
+    prev_spent: prevSpent,
+    groups: [...groups.values()]
+      .map((g) => ({ ...g, subs: g.subs.sort((a, b) => b.total - a.total) }))
+      .sort((a, b) => (a.id === null ? 1 : b.id === null ? -1 : b.total - a.total))
+      .sort((a, b) => Number(a.name === "Повернення") - Number(b.name === "Повернення")),
+    pace: {
+      elapsed,
+      days: cur.days,
+      avg_per_day: elapsed ? Math.round(spent / elapsed) : null,
+      can_per_day: canPerDay,
+      days_left: daysLeft,
+    },
+    recurring_due: recurringDue,
+    upcoming: active.filter((r) => r.next_date <= horizon).map((r) => ({ ...r, overdue: r.next_date < today })),
+    uncategorized: counts.uncategorized,
+    needs_review: counts.needs_review,
+  };
+}

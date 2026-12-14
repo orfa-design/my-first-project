@@ -1,0 +1,162 @@
+"use server";
+
+import { refresh } from "next/cache";
+import { requireSession } from "@/lib/auth";
+import {
+  applyRules,
+  createCategory,
+  createRecurring,
+  createTransaction,
+  deleteCategory,
+  deleteRecurring,
+  deleteTransaction,
+  FinRefError,
+  markRecurringPaid,
+  moveCategory,
+  renameCategory,
+  saveRule,
+  updateRecurring,
+  updateTransaction,
+} from "@/lib/data/finance";
+import type { FormState } from "@/lib/form";
+import { finCategoryInput, finRecurringInput, finTxInput, finTxPatch, firstIssue } from "@/lib/schemas";
+
+const str = (formData: FormData, key: string) => {
+  const v = formData.get(key);
+  return typeof v === "string" ? v.trim() : "";
+};
+
+/** Помилка посилань (немає категорії тощо) — повідомлення у форму, решта — далі. */
+async function guarded(run: () => Promise<void>): Promise<FormState> {
+  try {
+    await run();
+    refresh();
+    return {};
+  } catch (err) {
+    if (err instanceof FinRefError) return { error: err.message };
+    throw err;
+  }
+}
+
+/** Операція з форми «+» (готівка чи будь-що вручну). */
+export async function addTxAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const parsed = finTxInput.safeParse({
+    date: str(formData, "date"),
+    time: str(formData, "time"),
+    amount: str(formData, "amount"),
+    kind: str(formData, "kind") || "expense",
+    account: str(formData, "account"),
+    description: str(formData, "description"),
+    category: str(formData, "category"),
+    from_partner: formData.get("from_partner") === "on",
+    note: str(formData, "note"),
+    source: "site",
+  });
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return guarded(async () => {
+    await createTransaction(parsed.data, { force: true });
+  });
+}
+
+/** Зміни в операції; rule — запам'ятати категорію для схожих описів. */
+export async function updateTxAction(id: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const parsed = finTxPatch.safeParse({
+    date: str(formData, "date"),
+    amount: str(formData, "amount"),
+    kind: str(formData, "kind"),
+    description: str(formData, "description"),
+    category: str(formData, "category"),
+    from_partner: formData.get("from_partner") === "on",
+    note: str(formData, "note"),
+    needs_review: false,
+  });
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return guarded(async () => {
+    await updateTransaction(id, parsed.data);
+    const pattern = str(formData, "rule_pattern").toLowerCase();
+    if (formData.get("remember") === "on" && pattern.length > 1) {
+      const kind = parsed.data.kind;
+      const typeOnly = kind === "transfer" || kind === "ignored";
+      const category = typeOnly ? null : (parsed.data.category ?? null);
+      if (typeOnly || category) {
+        await saveRule({ pattern, category, kind: typeOnly ? kind : null });
+        await applyRules();
+      }
+    }
+  });
+}
+
+export async function deleteTxAction(id: string): Promise<void> {
+  await requireSession();
+  await deleteTransaction(id);
+  refresh();
+}
+
+// Регулярні платежі.
+
+function recurringFields(formData: FormData) {
+  return {
+    title: str(formData, "title"),
+    amount: str(formData, "amount"),
+    category: str(formData, "category"),
+    every_months: str(formData, "every_months") || "1",
+    next_date: str(formData, "next_date"),
+    installments_left: str(formData, "installments_left") || null,
+    match: str(formData, "match"),
+    note: str(formData, "note"),
+    // Без перемикача (нова форма) — активний.
+    active: formData.has("active_toggle") ? formData.get("active") === "on" : true,
+  };
+}
+
+export async function saveRecurringAction(id: string | null, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const parsed = finRecurringInput.safeParse(recurringFields(formData));
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return guarded(async () => {
+    if (id) await updateRecurring(id, parsed.data);
+    else await createRecurring(parsed.data);
+  });
+}
+
+export async function deleteRecurringAction(id: string): Promise<void> {
+  await requireSession();
+  await deleteRecurring(id);
+  refresh();
+}
+
+export async function paidRecurringAction(id: string): Promise<void> {
+  await requireSession();
+  await markRecurringPaid(id);
+  refresh();
+}
+
+// Категорії.
+
+export async function addCategoryAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const parsed = finCategoryInput.safeParse({ name: str(formData, "name"), parent: str(formData, "parent"), kind: str(formData, "kind") || "expense" });
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return guarded(async () => {
+    await createCategory(parsed.data);
+  });
+}
+
+export async function editCategoryAction(id: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const name = str(formData, "name");
+  if (!name || name.includes("/")) return { error: "Назва — без «/» і не порожня" };
+  return guarded(async () => {
+    const renamed = await renameCategory(id, name);
+    const parent = formData.get("parent");
+    if (typeof parent === "string" && parent !== str(formData, "parent_was")) await moveCategory(renamed.id, parent || null);
+  });
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export async function deleteCategoryAction(id: string, _prev: FormState): Promise<FormState> {
+  await requireSession();
+  return guarded(() => deleteCategory(id));
+}

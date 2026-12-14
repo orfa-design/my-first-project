@@ -1,0 +1,132 @@
+/* Фінанси, оформлення «Графіт»: темне, великі жирні цифри, салатовий акцент, кораловий — для зростання витрат.
+   Усі правила під .fn, щоб не зачіпати решту сайту. Розраховано насамперед на телефон. */
+
+.fn {
+  --bg: #121212; --card: #1c1c1a; --card2: #242421; --line: #2a2a27; --ink: #f2f2ee; --muted: #8a8a85; --dim: #5a5a56;
+  --lime: #d4ff3a; --coral: #ff7a59;
+  position: fixed; inset: 0; z-index: 20; overflow-y: auto; background: var(--bg); color: var(--ink);
+  font-family: var(--fn-text), system-ui, sans-serif; -webkit-tap-highlight-color: transparent;
+  font-variant-numeric: tabular-nums;
+}
+.fn a { color: inherit; text-decoration: none; }
+.fn ul { list-style: none; margin: 0; padding: 0; }
+.fn h1, .fn h2, .fn p { margin: 0; }
+.fn button, .fn input, .fn select, .fn textarea { font: inherit; color: inherit; }
+.fn-wrap { max-width: 560px; margin: 0 auto; padding: 18px 20px 140px; }
+.fn-muted { color: var(--muted); }
+.fn-num { font-family: var(--fn-title), sans-serif; }
+
+/* Шапка */
+.fn-back { display: inline-block; font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+.fn-kicker { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+.fn-month { display: flex; align-items: center; gap: 14px; margin-top: 2px; }
+.fn-month h1, .fn-title { font-family: var(--fn-title), sans-serif; font-weight: 700; font-size: 28px; }
+.fn-month a { color: var(--lime); font-size: 26px; line-height: 1; padding: 4px; }
+.fn-month a[aria-disabled] { visibility: hidden; }
+
+/* Головне число */
+.fn-hero { margin-top: 20px; }
+.fn-lbl { font-size: 12px; color: var(--muted); font-weight: 500; }
+.fn-big { font-family: var(--fn-title), sans-serif; font-weight: 700; font-size: 48px; letter-spacing: -.03em; color: var(--lime); line-height: 1; margin: 6px 0 14px; }
+.fn-big small { font-size: .6em; color: var(--ink); }
+.fn-inc { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 2px; }
+.fn-inc > div { display: flex; justify-content: space-between; align-items: baseline; }
+.fn-inc b { font-weight: 700; }
+.fn-sub { font-size: 12px; color: var(--muted); }
+
+/* Темп */
+.fn-pace { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.fn-pc { background: var(--card); border-radius: 16px; padding: 14px; }
+.fn-pc.main { background: var(--lime); color: #121212; }
+.fn-pc.main .fn-lbl { color: #4a5a10; }
+.fn-pc b { display: block; font-family: var(--fn-title), sans-serif; font-size: 21px; font-weight: 700; margin: 4px 0 2px; }
+.fn-pc span { font-size: 12px; opacity: .65; }
+.fn-bar { position: relative; height: 6px; border-radius: 3px; background: var(--line); margin-top: 12px; }
+.fn-bar span { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--ink); }
+.fn-bar span.over { background: var(--coral); }
+.fn-bar em { position: absolute; top: -4px; width: 2px; height: 14px; background: var(--lime); }
+.fn-barlbl { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 6px; }
+
+/* Розділи */
+.fn-sec { margin-top: 30px; }
+.fn-sec > h2, .fn-h2 { font-family: var(--fn-title), sans-serif; font-weight: 500; font-size: 15px; margin-bottom: 10px;
+  display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.fn-sec > h2 small, .fn-h2 small { font-family: var(--fn-text), sans-serif; font-size: 12px; color: var(--muted); font-weight: 400; }
+.fn-empty { color: var(--muted); font-size: 14px; background: var(--card); border-radius: 16px; padding: 16px; line-height: 1.5; }
+
+/* Частки категорій */
+.fn-stack { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; margin-bottom: 8px; }
+.fn-dot { width: 10px; height: 10px; border-radius: 3px; flex: none; background: var(--c, var(--dim)); }
+.fn-row { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid #22221f; font-size: 15px; }
+.fn-row .n { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.fn-row .n small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn-row b { font-weight: 700; white-space: nowrap; }
+.fn-row em { font-style: normal; font-size: 11px; font-weight: 600; width: 44px; text-align: right; color: var(--dim); }
+.fn-row em.up { color: var(--coral); }
+.fn-row em.down { color: var(--lime); }
+.fn-cat > summary { list-style: none; cursor: pointer; }
+.fn-cat > summary::-webkit-details-marker { display: none; }
+.fn-cat[open] > summary { border-bottom-color: transparent; }
+.fn-subs { padding: 0 0 10px 20px; border-bottom: 1px solid #22221f; }
+.fn-subs li { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); padding: 4px 0; }
+.fn-subs a { display: inline-block; margin-top: 6px; font-size: 13px; color: var(--lime); }
+
+/* Платежі */
+.fn-dt { font-family: var(--fn-title), sans-serif; font-size: 16px; width: 38px; display: flex; flex-direction: column; align-items: center; line-height: 1.1; flex: none; }
+.fn-dt small { font-family: var(--fn-text), sans-serif; font-size: 10px; color: var(--muted); }
+.fn-dt.late { color: var(--coral); }
+
+.fn-todo { display: flex; justify-content: space-between; margin-top: 18px; background: var(--card); border-radius: 16px; padding: 14px 16px; font-weight: 600; color: var(--coral); }
+
+/* Нижнє меню */
+.fn-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; background: #121212ee; backdrop-filter: blur(10px); border-top: 1px solid var(--line); }
+.fn-tabs ul { max-width: 560px; margin: 0 auto; display: flex; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); }
+.fn-tabs li { flex: 1; }
+.fn-tabs a { display: block; text-align: center; font-size: 12px; padding: 8px 2px; border-radius: 10px; color: var(--muted); }
+.fn-tabs a[aria-current] { color: var(--ink); background: var(--card); font-weight: 600; }
+
+/* Кнопка «+» і аркуш форми */
+.fn-add > summary { list-style: none; position: fixed; right: max(20px, calc(50% - 260px)); bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 22;
+  width: 56px; height: 56px; border-radius: 18px; background: var(--lime); color: #121212; font-size: 30px; display: grid; place-items: center; cursor: pointer; }
+.fn-add > summary::-webkit-details-marker { display: none; }
+.fn-add[open] > summary { z-index: 24; background: var(--card2); color: var(--ink); }
+.fn-add[open] > summary span { transform: rotate(45deg); }
+.fn-sheet { position: fixed; inset: auto 0 0 0; z-index: 23; max-height: 88vh; overflow-y: auto; background: var(--card); border-radius: 22px 22px 0 0;
+  padding: 20px 20px calc(96px + env(safe-area-inset-bottom)); box-shadow: 0 -20px 60px #000a; }
+.fn-sheet > div { max-width: 520px; margin: 0 auto; }
+
+/* Форми */
+.fn-form { display: grid; gap: 12px; }
+.fn-form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.fn-form input:not([type=checkbox]):not([type=radio]), .fn-form select, .fn-form textarea {
+  width: 100%; border: 1px solid #33332f; border-radius: 12px; background: var(--bg); padding: 10px 12px; font-size: 16px; color: var(--ink); }
+.fn-form input:focus, .fn-form select:focus, .fn-form textarea:focus { outline: 2px solid var(--lime); outline-offset: -1px; }
+.fn-form .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fn-form .check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); }
+.fn-form .check input { width: 18px; height: 18px; accent-color: var(--lime); }
+.fn-amount input { font-family: var(--fn-title), sans-serif; font-size: 28px !important; font-weight: 700; }
+.fn-seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.fn-seg label { display: block; }
+.fn-seg input { position: absolute; opacity: 0; pointer-events: none; }
+.fn-seg span { display: block; padding: 8px 12px; border-radius: 10px; background: var(--bg); color: var(--muted); font-size: 13px; cursor: pointer; }
+.fn-seg input:checked + span { background: var(--lime); color: #121212; font-weight: 600; }
+.fn-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.fn-btn { border: 0; border-radius: 12px; background: var(--lime); color: #121212 !important; font-weight: 700; padding: 11px 16px; cursor: pointer; }
+.fn-link { border: 0; background: none; padding: 6px 2px; color: var(--muted); cursor: pointer; font-size: 14px; }
+.fn-link.danger { color: var(--coral); }
+.fn-error { color: var(--coral); font-size: 14px; }
+
+/* Операції */
+.fn-filters { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 4px; }
+.fn-filters input, .fn-filters select { flex: 1; min-width: 130px; border: 1px solid #33332f; border-radius: 12px; background: var(--card); padding: 9px 12px; font-size: 15px; }
+.fn-chip { display: inline-block; padding: 7px 12px; border-radius: 10px; background: var(--card); color: var(--muted); font-size: 13px; }
+.fn-chip.on { background: var(--coral); color: #121212; font-weight: 600; }
+.fn-day { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin: 20px 0 2px; display: flex; justify-content: space-between; }
+.fn-tx > summary { list-style: none; cursor: pointer; }
+.fn-tx > summary::-webkit-details-marker { display: none; }
+.fn-tx .fn-row b.in { color: var(--lime); }
+.fn-tx .fn-row b.tr { color: var(--muted); font-weight: 500; }
+.fn-tx .fn-row b.ig { color: var(--dim); text-decoration: line-through; font-weight: 500; }
+.fn-tag { color: var(--coral); }
+.fn-flag { color: #ffd36b; }
+.fn-edit { background: var(--card); border-radius: 16px; padding: 14px; margin: 6px 0 12px; }

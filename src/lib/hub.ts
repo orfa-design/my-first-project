@@ -53,6 +53,7 @@ import { addChannel, getChannel, listChannels, refreshChannel, removeChannel } f
 import { channelUsername } from "./telegram";
 import { downloadImage, readPage } from "./page-info";
 import { todayKyiv } from "./dates";
+import { runFinCommand } from "./hub-finance";
 import type { WishItem } from "./types";
 
 /** Бажання без броней «Я беру це»: що саме обрали — сюрприз для власниці. */
@@ -210,6 +211,8 @@ const HELP = `Study Hub CLI. Використання: npm run hub -- <кома�
   cycle add '<json>'                      Минулий цикл: start_date, end_date, note
   cycle update <id> '<json>' | cycle delete <id>
 
+  fin help                                Фінанси: усі команди (операції, категорії, правила, регулярні платежі)
+
   '<json>' можна замінити на "-" і передати JSON через stdin.
   create без --force відмовляє, якщо знайдено схожий запис (код виходу 2).`;
 
@@ -244,7 +247,7 @@ function parseArgs(argv: string[]) {
   return { positional, flags };
 }
 
-function readJson(arg: string | undefined, stdin: string | undefined): unknown {
+export function readJson(arg: string | undefined, stdin: string | undefined): unknown {
   if (arg === undefined) throw new HubError("Очікувався JSON-аргумент");
   if (arg === "-" && stdin === undefined) throw new HubError("Очікувався JSON у stdin");
   const text = arg === "-" ? stdin! : arg;
@@ -255,7 +258,7 @@ function readJson(arg: string | undefined, stdin: string | undefined): unknown {
   }
 }
 
-function validate<T extends z.ZodType>(schema: T, value: unknown): z.infer<T> {
+export function validate<T extends z.ZodType>(schema: T, value: unknown): z.infer<T> {
   const result = schema.safeParse(value);
   if (!result.success) {
     throw new HubError("Помилка валідації", 1, z.treeifyError(result.error));
@@ -263,12 +266,12 @@ function validate<T extends z.ZodType>(schema: T, value: unknown): z.infer<T> {
   return result.data;
 }
 
-function need(value: string | undefined, what: string): string {
+export function need(value: string | undefined, what: string): string {
   if (!value) throw new HubError(`Не вказано ${what}`);
   return value;
 }
 
-function flag(flags: Record<string, string | true>, key: string): string | undefined {
+export function flag(flags: Record<string, string | true>, key: string): string | undefined {
   const v = flags[key];
   return typeof v === "string" ? v : undefined;
 }
@@ -284,12 +287,12 @@ function legacyTag(input: unknown): unknown {
   return input;
 }
 
-function validDate(value: string | undefined): string {
+export function validDate(value: string | undefined): string {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new HubError("Дата має бути у форматі РРРР-ММ-ДД");
   return value;
 }
 
-function orNotFound<T>(row: T | null, what: string): T {
+export function orNotFound<T>(row: T | null, what: string): T {
   if (!row) throw new HubError(`${what} не знайдено`, 3);
   return row;
 }
@@ -565,6 +568,9 @@ export async function runHubCommand(argv: string[], stdin?: string): Promise<unk
       }
       break;
     }
+
+    case "fin":
+      return runFinCommand(positional.slice(1), flags, stdin);
 
     case "cycle":
       switch (action) {

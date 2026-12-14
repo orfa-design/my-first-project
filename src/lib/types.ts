@@ -183,3 +183,54 @@ export type CalTodo = { id: string; title: string; done_at: Date | null; created
 export type CalCycle = { id: string; start_date: string; end_date: string | null; note: string | null; created_at: Date };
 
 export type CalTag = { id: string; name: string; color: string | null; uses: number };
+
+// Фінанси (docs/FINANCE.md). Суми — у копійках.
+
+export type FinKind = "expense" | "refund" | "income" | "transfer" | "ignored";
+
+export type FinAccount = { id: string; name: string; source: "manual" | "mono" };
+
+export type FinCategory = {
+  id: string;
+  name: string;
+  kind: "expense" | "income";
+  parent_id: string | null;
+  /** «Їжа / Кафе» або «Їжа». */
+  path: string;
+  uses: number;
+};
+
+export type FinTransaction = {
+  id: string;
+  occurred_on: string;
+  occurred_time: string | null;
+  amount: number;
+  kind: FinKind;
+  account_id: string | null;
+  account: string | null;
+  description: string;
+  mcc: number | null;
+  category_id: string | null;
+  category: string | null;
+  from_partner: boolean;
+  note: string | null;
+  source: "mono" | "statement" | "screenshot" | "chat" | "site";
+  recurring_id: string | null;
+  needs_review: boolean;
+};
+
+export type FinRule = { id: string; pattern: string; category_id: string | null; category: string | null; kind: FinKind | null };
+
+export type FinRecurring = {
+  id: string;
+  title: string;
+  amount: number;
+  category_id: string | null;
+  category: string | null;
+  every_months: number;
+  next_date: string;
+  installments_left: number | null;
+  match: string | null;
+  note: string | null;
+  active: boolean;
+};
