@@ -138,3 +138,11 @@
 .fn-tag { color: var(--coral); }
 .fn-flag { color: #ffd36b; }
 .fn-edit { background: var(--card); border-radius: 16px; padding: 14px; margin: 6px 0 12px; }
+
+/* Перемикач підкатегорій усередині категорії */
+.fn-subnav { display: flex; gap: 6px; overflow-x: auto; margin: 10px -20px 0; padding: 0 20px 4px; scrollbar-width: none; }
+.fn-subnav::-webkit-scrollbar { display: none; }
+.fn-subnav .fn-chip { flex: none; white-space: nowrap; }
+.fn-subnav .fn-chip b { font-weight: 600; margin-left: 4px; opacity: .75; }
+.fn-subnav .fn-chip.on b { opacity: 1; }
+.fn-chip-note { opacity: .6; }

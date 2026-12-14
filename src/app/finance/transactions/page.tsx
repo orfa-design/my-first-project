@@ -6,6 +6,7 @@ import { listAccounts, listCategories, listTransactions, shiftMonth } from "@/li
 import { todayKyiv } from "@/lib/dates";
 import { FIN_KINDS } from "@/lib/schemas";
 import type { FinKind } from "@/lib/types";
+import { uah } from "@/lib/money";
 import { TxDays } from "../tx-list";
 import { AddTx, KIND_LABELS, Shell } from "../ui";
 
@@ -53,6 +54,13 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
   ]);
 
   const category = categoryId ? categories.find((c) => c.id === categoryId) : undefined;
+  // Усередині категорії — перемикач між групою та її підкатегоріями з сумами за місяць.
+  const group = category ? (category.parent_id ? categories.find((c) => c.id === category.parent_id) : category) : undefined;
+  const subs = group ? categories.filter((c) => c.parent_id === group.id) : [];
+  const groupTxs =
+    group && !allTime && !kind ? (group.id === categoryId ? txs : await listTransactions({ month, categoryId: group.id })) : [];
+  const net = (list: typeof txs) => list.reduce((s, t) => s + (t.kind === "expense" ? t.amount : t.kind === "refund" ? -t.amount : 0), 0);
+  const subTotal = (id: string) => net(groupTxs.filter((t) => t.category_id === id));
   const [y, m] = month.split("-").map(Number);
   const link = (extra: Record<string, string | undefined>) => {
     const sp = new URLSearchParams();
@@ -80,11 +88,33 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
         <input name="q" defaultValue={q} placeholder="Пошук: Сільпо, таксі…" type="search" />
       </form>
       <div className="fn-filters">
-        <Link href={uncategorized ? "/finance/transactions" : "/finance/transactions?u=1"} className={`fn-chip${uncategorized ? " on" : ""}`}>Нерозібране</Link>
-        {category && <Link href={link({ c: undefined })} className="fn-chip on">{category.path} ✕</Link>}
-        {kind && <Link href={link({ k: undefined })} className="fn-chip on">{KIND_LABELS[kind]} ✕</Link>}
+        {!category && !kind && (
+          <Link href={uncategorized ? "/finance/transactions" : "/finance/transactions?u=1"} className={`fn-chip${uncategorized ? " on" : ""}`}>Нерозібране</Link>
+        )}
+        {category && !(group && groupTxs.length) && <span className="fn-chip on">{category.path}</span>}
+        {kind && <span className="fn-chip on">{KIND_LABELS[kind]}</span>}
         {(q || review) && <Link href="/finance/transactions" className="fn-chip on">Скинути ✕</Link>}
       </div>
+
+      {group && groupTxs.length > 0 && (
+        <nav className="fn-subnav" aria-label="Підкатегорії">
+          <Link href={link({ c: group.id })} className={`fn-chip${categoryId === group.id ? " on" : ""}`}>
+            {group.name} <b>{uah(net(groupTxs))}</b>
+          </Link>
+          {subs.map((sc) => {
+            const total = subTotal(sc.id);
+            if (total === 0 && sc.id !== categoryId) return null;
+            return (
+              <Link key={sc.id} href={link({ c: sc.id })} className={`fn-chip${categoryId === sc.id ? " on" : ""}`}>
+                {sc.name} <b>{uah(total)}</b>
+              </Link>
+            );
+          })}
+          {subTotal(group.id) !== 0 && (
+            <span className="fn-chip fn-chip-note">без підкатегорії · {uah(subTotal(group.id))}</span>
+          )}
+        </nav>
+      )}
 
       {txs.length === 0 && (
         <p className="fn-empty" style={{ marginTop: 16 }}>
