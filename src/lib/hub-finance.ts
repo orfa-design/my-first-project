@@ -1,0 +1,251 @@
+import {
+  applyRules,
+  categorize,
+  createCategory,
+  createRecurring,
+  createTransaction,
+  deleteCategory,
+  deleteRecurring,
+  deleteRule,
+  deleteTransaction,
+  FinRefError,
+  findDuplicateTransactions,
+  getMonthSummary,
+  getRecurring,
+  getTransaction,
+  listAccounts,
+  listCategories,
+  listRecurring,
+  listRules,
+  listTransactions,
+  markRecurringPaid,
+  mergeCategory,
+  moveCategory,
+  renameCategory,
+  resolveCategory,
+  saveRule,
+  updateRecurring,
+  updateTransaction,
+} from "./data/finance";
+import { todayKyiv } from "./dates";
+import { flag, HubError, need, orNotFound, readJson, validate } from "./hub";
+import { FIN_KINDS, finCategoryInput, finRecurringInput, finRecurringPatch, finRuleInput, finTxInput, finTxPatch } from "./schemas";
+import type { FinKind } from "./types";
+
+// Команди фінансів: npm run hub -- fin <команда>. Суми у відповідях — у гривнях.
+
+const HELP = `Фінанси. Використання: npm run hub -- fin <команда>
+Суми — у гривнях (123.45); у базі — копійки. Дати — РРРР-ММ-ДД за київським часом.
+
+  summary [РРРР-ММ]                       Огляд місяця: витрати, доходи, групи категорій, темп, найближчі платежі
+  accounts                                Рахунки (Mono Чорна, Mono Біла, ПриватБанк, Готівка…)
+
+  tx list [--month РРРР-ММ] [--category <категорія>] [--kind ${FIN_KINDS.join("|")}]
+          [--q "<текст>"] [--uncategorized] [--review] [--limit N]
+  tx add '<json>' [--force]               Поля: date, time ("19:30"), amount (гривні), kind (${FIN_KINDS.join("|")}),
+                                          account (назва рахунку), description (як у банку), category («Група / Під»
+                                          або назва; без неї — правила, інакше «Нерозібране»), from_partner (дохід від
+                                          чоловіка), note, source (statement|screenshot|chat|site|mono), needs_review
+                                          Без --force відмовляє, якщо є та сама дата + сума + схожий опис (код 2).
+  tx import -                             Масив операцій (у stdin) за раз: додає нові, пропускає вже наявні.
+                                          Однакові в пакеті (дві однакові кави) додаються стільки разів, скільки їх
+                                          у пакеті, тож повторний імпорт тієї самої виписки нічого не дублює.
+                                          Виписка Привату (.xlsx): python3 -I scripts/privat-xlsx.py файл.xlsx
+  tx get <id> | tx update <id> '<json>' | tx delete <id>
+  categorize <id> <категорія> [--rule "<шаблон>"]   Поставити категорію; --rule — запам'ятати для схожих описів
+
+  category list
+  category add '{"name": "Кафе", "parent": "Їжа", "kind": "expense|income"}'   Групу без parent; група створюється сама
+  category rename <id> "<нова назва>"     Якщо поруч є така сама — категорії зливаються
+  category move <id> "<група>" | null     Перенести в іншу групу або зробити групою
+  category merge <id> <id куди>
+  category delete <id>                    Операції стають «Нерозібраними»
+
+  rule list
+  rule add '{"pattern": "сільпо", "category": "Їжа / Продукти"}'   Опис містить pattern → категорія
+  rule add '{"pattern": "моя карта visa signature", "kind": "transfer"}'   … або тип (переказ між своїми тощо)
+  rule delete <id> | rule apply           apply — розкласти «Нерозібране» за правилами
+
+  recurring list | recurring get <id>
+  recurring add '<json>'                  Поля: title, amount, category, every_months (1 — щомісяця, 12 — щороку),
+                                          next_date, installments_left (розстрочка), match (текст в описі банку,
+                                          за яким операція сама позначає платіж сплаченим), note, active
+  recurring update <id> '<json>' | recurring delete <id>
+  recurring paid <id> [<id операції>]     Позначити сплаченим: наступна дата зсувається`;
+
+/** Копійки → гривні в усьому, що повертаємо (поля сум). */
+const MONEY_KEYS = new Set(["amount", "total", "prev", "spent", "income", "income_partner", "prev_spent", "avg_per_day", "can_per_day", "recurring_due"]);
+function toUah(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(toUah);
+  if (value && typeof value === "object" && !(value instanceof Date)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, MONEY_KEYS.has(k) && typeof v === "number" ? v / 100 : toUah(v)]),
+    );
+  }
+  return value;
+}
+
+function month(value: string | undefined): string {
+  if (value === undefined) return todayKyiv().slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(value)) throw new HubError("Місяць має бути у форматі РРРР-ММ");
+  return value;
+}
+
+export async function runFinCommand(args: string[], flags: Record<string, string | true>, stdin?: string): Promise<unknown> {
+  try {
+    return toUah(await run(args, flags, stdin));
+  } catch (err) {
+    if (err instanceof FinRefError) throw new HubError(err.message, 3);
+    throw err;
+  }
+}
+
+async function run(args: string[], flags: Record<string, string | true>, stdin?: string): Promise<unknown> {
+  const [entity, action, a1, a2] = args;
+
+  switch (entity) {
+    case undefined:
+    case "help":
+      return HELP;
+
+    case "summary":
+      return getMonthSummary(month(action), todayKyiv());
+
+    case "accounts":
+      return listAccounts();
+
+    case "categorize":
+      return orNotFound(await categorize(need(action, "id"), need(a1, "категорію"), flag(flags, "rule")), "Операцію");
+
+    case "tx":
+      switch (action) {
+        case "list": {
+          const category = flag(flags, "category");
+          const kind = flag(flags, "kind");
+          if (kind && !FIN_KINDS.includes(kind as FinKind)) throw new HubError(`kind: ${FIN_KINDS.join(" | ")}`);
+          return listTransactions({
+            month: flag(flags, "month") ? month(flag(flags, "month")) : undefined,
+            categoryId: category ? (await resolveCategory(category)).id : undefined,
+            kind: kind as FinKind | undefined,
+            q: flag(flags, "q"),
+            uncategorized: Boolean(flags.uncategorized),
+            needsReview: Boolean(flags.review),
+            limit: flag(flags, "limit") ? Number(flag(flags, "limit")) : undefined,
+          });
+        }
+        case "get":
+          return orNotFound(await getTransaction(need(a1, "id")), "Операцію");
+        case "add": {
+          const result = await createTransaction(validate(finTxInput, readJson(a1, stdin)), { force: Boolean(flags.force) });
+          if ("duplicates" in result) {
+            throw new HubError("Схожа операція вже є. Оновіть наявну або повторіть з --force.", 2, toUah(result.duplicates));
+          }
+          return result.created;
+        }
+        case "import": {
+          const items = readJson(a1, stdin);
+          if (!Array.isArray(items)) throw new HubError("Очікувався масив операцій");
+          const added: unknown[] = [];
+          const skipped: unknown[] = [];
+          const errors: unknown[] = [];
+          // Однакові операції (дві однакові кави за день) — не дублікати: k-та така в пакеті додається,
+          // лише якщо в базі їх ще менше за k. Тож повторний імпорт того самого файлу нічого не додає.
+          const existing = new Map<string, string[]>();
+          const seen = new Map<string, number>();
+          for (const [index, item] of items.entries()) {
+            const parsed = finTxInput.safeParse(item);
+            if (!parsed.success) {
+              errors.push({ index, item, error: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") });
+              continue;
+            }
+            const tx = parsed.data;
+            const key = JSON.stringify([tx.date, tx.amount, tx.account ?? "", tx.description.trim().toLowerCase()]);
+            if (!existing.has(key)) existing.set(key, (await findDuplicateTransactions({ date: tx.date, amount: tx.amount, account: tx.account, description: tx.description })).map((d) => d.id));
+            const nth = (seen.get(key) ?? 0) + 1;
+            seen.set(key, nth);
+            if (existing.get(key)!.length >= nth) {
+              skipped.push({ index, item, existing: existing.get(key) });
+              continue;
+            }
+            try {
+              const result = await createTransaction(tx, { force: true });
+              if ("created" in result) added.push(result.created);
+              else skipped.push({ index, item, existing: result.duplicates.map((d) => d.id) });
+            } catch (err) {
+              if (!(err instanceof FinRefError)) throw err;
+              errors.push({ index, item, error: err.message });
+            }
+          }
+          return {
+            added: added.length,
+            skipped: skipped.length,
+            errors: errors.length,
+            uncategorized: added.filter((t) => !(t as { category: string | null }).category && ["expense", "income"].includes((t as { kind: string }).kind)).length,
+            added_items: added,
+            skipped_items: skipped,
+            error_items: errors,
+          };
+        }
+        case "update":
+          return orNotFound(await updateTransaction(need(a1, "id"), validate(finTxPatch, readJson(a2, stdin))), "Операцію");
+        case "delete":
+          await deleteTransaction(need(a1, "id"));
+          return { deleted: a1 };
+      }
+      break;
+
+    case "category":
+      switch (action) {
+        case "list":
+          return listCategories();
+        case "add":
+          return createCategory(validate(finCategoryInput, readJson(a1, stdin)));
+        case "rename":
+          return renameCategory(need(a1, "id"), need(a2, "нову назву").trim());
+        case "move":
+          return moveCategory(need(a1, "id"), a2 && a2 !== "null" ? a2 : null);
+        case "merge":
+          return mergeCategory(need(a1, "id"), need(a2, "id категорії, куди злити"));
+        case "delete":
+          await deleteCategory(need(a1, "id"));
+          return { deleted: a1 };
+      }
+      break;
+
+    case "rule":
+      switch (action) {
+        case "list":
+          return listRules();
+        case "add": {
+          const rule = await saveRule(validate(finRuleInput, readJson(a1, stdin)));
+          return { rule, ...(await applyRules()) };
+        }
+        case "delete":
+          await deleteRule(need(a1, "id"));
+          return { deleted: a1 };
+        case "apply":
+          return applyRules();
+      }
+      break;
+
+    case "recurring":
+      switch (action) {
+        case "list":
+          return listRecurring();
+        case "get":
+          return orNotFound(await getRecurring(need(a1, "id")), "Регулярний платіж");
+        case "add":
+          return createRecurring(validate(finRecurringInput, readJson(a1, stdin)));
+        case "update":
+          return orNotFound(await updateRecurring(need(a1, "id"), validate(finRecurringPatch, readJson(a2, stdin))), "Регулярний платіж");
+        case "delete":
+          await deleteRecurring(need(a1, "id"));
+          return { deleted: a1 };
+        case "paid":
+          return orNotFound(await markRecurringPaid(need(a1, "id"), a2), "Регулярний платіж");
+      }
+      break;
+  }
+
+  throw new HubError(`Невідома команда: fin ${args.join(" ")}\n\n${HELP}`);
+}

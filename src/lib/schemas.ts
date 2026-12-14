@@ -254,3 +254,82 @@ export const calCycleInput = z.object({
   note: optionalText,
 }).refine((c) => !c.end_date || c.end_date >= c.start_date, { message: "Кінець не може бути раніше за початок", path: ["end_date"] });
 export const calCyclePatch = z.object({ start_date: calDate, end_date: isoDate, note: optionalText }).partial();
+
+// Фінанси. Суму передають у гривнях (числом чи рядком «1 234,50»), зберігаємо в копійках.
+
+export const FIN_KINDS = ["expense", "refund", "income", "transfer", "ignored"] as const;
+export const FIN_SOURCES = ["mono", "statement", "screenshot", "chat", "site"] as const;
+
+const money = z
+  .union([z.number(), z.string()])
+  .transform((v, ctx) => {
+    const n = typeof v === "number" ? v : Number(v.replace(/[\s ₴грн]/g, "").replace(",", "."));
+    if (!Number.isFinite(n) || n === 0) {
+      ctx.addIssue({ code: "custom", message: "Сума має бути числом, більшим за нуль" });
+      return z.NEVER;
+    }
+    return Math.round(Math.abs(n) * 100);
+  });
+
+const finTxFields = z.object({
+  date: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Дата має бути у форматі РРРР-ММ-ДД"),
+  time,
+  /** Гривні; знак не важливий — напрям задає kind. */
+  amount: money,
+  kind: z.enum(FIN_KINDS),
+  /** Назва рахунку: «Monobank», «ПриватБанк», «Готівка». */
+  account: optionalText,
+  description: z.string().trim().default(""),
+  mcc: z.number().int().nullish(),
+  /** Категорія: id, «Група / Підкатегорія» або назва. Без неї — спершу правила, інакше «Нерозібране». */
+  category: optionalText,
+  from_partner: z.boolean(),
+  note: optionalText,
+  source: z.enum(FIN_SOURCES),
+  external_id: optionalText,
+  recurring_id: optionalId,
+  needs_review: z.boolean(),
+});
+
+export const finTxInput = finTxFields.extend({
+  from_partner: finTxFields.shape.from_partner.default(false),
+  source: finTxFields.shape.source.default("chat"),
+  needs_review: finTxFields.shape.needs_review.default(false),
+});
+export const finTxPatch = finTxFields.omit({ external_id: true }).partial();
+export type FinTxInput = z.infer<typeof finTxInput>;
+export type FinTxPatch = z.infer<typeof finTxPatch>;
+
+export const finCategoryInput = z.object({
+  name: z.string().trim().min(1, "Вкажіть назву").refine((v) => !v.includes("/"), "Назва без «/»"),
+  /** Назва групи (для підкатегорії); без неї — сама група. */
+  parent: optionalText,
+  kind: z.enum(["expense", "income"]).default("expense"),
+});
+export type FinCategoryInput = z.infer<typeof finCategoryInput>;
+
+export const finRuleInput = z.object({
+  pattern: z.string().trim().min(2, "Шаблон — хоча б 2 символи").transform((v) => v.toLowerCase()),
+  category: optionalText,
+  kind: z.enum(FIN_KINDS).nullish(),
+});
+export type FinRuleInput = z.infer<typeof finRuleInput>;
+
+const finRecurringFields = z.object({
+  title: z.string().trim().min(1, "Вкажіть назву"),
+  amount: money,
+  category: optionalText,
+  every_months: z.coerce.number().int().min(1).max(24),
+  next_date: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Дата має бути у форматі РРРР-ММ-ДД"),
+  installments_left: z.coerce.number().int().min(0).nullish(),
+  match: optionalText.transform((v) => (v ? v.toLowerCase() : v)),
+  note: optionalText,
+  active: z.boolean(),
+});
+export const finRecurringInput = finRecurringFields.extend({
+  every_months: finRecurringFields.shape.every_months.default(1),
+  active: finRecurringFields.shape.active.default(true),
+});
+export const finRecurringPatch = finRecurringFields.partial();
+export type FinRecurringInput = z.infer<typeof finRecurringInput>;
+export type FinRecurringPatch = z.infer<typeof finRecurringPatch>;
