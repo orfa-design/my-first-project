@@ -279,7 +279,8 @@ const finTxFields = z.object({
   kind: z.enum(FIN_KINDS),
   /** Назва рахунку: «Monobank», «ПриватБанк», «Готівка». */
   account: optionalText,
-  description: z.string().trim().default(""),
+  // Без default тут: інакше в частковому оновленні (finTxPatch) порожній опис затирав би банківський.
+  description: z.string().trim(),
   mcc: z.number().int().nullish(),
   /** Категорія: id, «Група / Підкатегорія» або назва. Без неї — спершу правила, інакше «Нерозібране». */
   category: optionalText,
@@ -292,6 +293,7 @@ const finTxFields = z.object({
 });
 
 export const finTxInput = finTxFields.extend({
+  description: finTxFields.shape.description.default(""),
   from_partner: finTxFields.shape.from_partner.default(false),
   source: finTxFields.shape.source.default("chat"),
   needs_review: finTxFields.shape.needs_review.default(false),
