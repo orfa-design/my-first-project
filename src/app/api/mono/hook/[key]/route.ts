@@ -31,7 +31,8 @@ export async function POST(request: Request, { params }: RouteContext<"/api/mono
       await saveMonoItem(account, item);
     } catch (err) {
       // Відповідаємо 200 усе одно: інакше банк повторюватиме й вимкне вебхук. Пропущене підтягне fin mono sync.
-      console.error("mono webhook", err);
+      // У журнал — лише вид помилки: повідомлення бази можуть містити дані операції.
+      console.error("mono webhook: операцію не збережено", err instanceof Error ? err.name : typeof err);
     }
   }
   return new Response(null, { status: 200 });
