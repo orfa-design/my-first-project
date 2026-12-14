@@ -94,9 +94,19 @@ function amountView(t: FinTransaction) {
 
 /** Категорії для форм редагування — один раз на сторінку, а не в кожному рядку. */
 const Categories = createContext<FinCategory[]>([]);
+/** Повернення → витрати, до яких його можна прив'язати (рахує сервер). */
+const RefundLinks = createContext<Record<string, { id: string; label: string }[]>>({});
 
-export function TxCategories({ categories, children }: { categories: FinCategory[]; children: ReactNode }) {
-  return <Categories.Provider value={categories}>{children}</Categories.Provider>;
+export function TxCategories({ categories, links = {}, children }: {
+  categories: FinCategory[];
+  links?: Record<string, { id: string; label: string }[]>;
+  children: ReactNode;
+}) {
+  return (
+    <Categories.Provider value={categories}>
+      <RefundLinks.Provider value={links}>{children}</RefundLinks.Provider>
+    </Categories.Provider>
+  );
 }
 
 /** Рядок операції. Форма редагування з'являється лише відкритою — так сторінка з сотнями операцій лишається легкою. */
@@ -107,6 +117,8 @@ function TxRow({ tx, pattern }: { tx: FinTransaction; pattern: string }) {
     tx.kind === "transfer" || tx.kind === "ignored" || tx.kind === "refund" ? KIND_LABELS[tx.kind] : null,
     tx.category,
     tx.from_partner ? "від чоловіка" : null,
+    tx.kind === "refund" && tx.refund_of ? "за витрату" : null,
+    tx.kind === "expense" && tx.refunded > 0 ? `повернули ${uah(tx.refunded, { exact: true })} → твоя частка ${uah(tx.amount - tx.refunded, { exact: true })}` : null,
     tx.account,
     tx.occurred_time,
   ].filter(Boolean);
@@ -132,6 +144,7 @@ function TxRow({ tx, pattern }: { tx: FinTransaction; pattern: string }) {
 
 function TxEdit({ tx, pattern, needsCategory }: { tx: FinTransaction; pattern: string; needsCategory: boolean }) {
   const categories = useContext(Categories);
+  const links = useContext(RefundLinks)[tx.id];
   return (
         <div className="fn-edit">
           <ActionForm action={updateTxAction.bind(null, tx.id)}>
@@ -139,7 +152,21 @@ function TxEdit({ tx, pattern, needsCategory }: { tx: FinTransaction; pattern: s
             <label>
               Категорія
               <CategorySelect categories={categories} value={tx.category_id} />
+              <input type="hidden" name="category_was" value={tx.category_id ?? ""} />
             </label>
+            {tx.kind === "refund" && links && (
+              <label>
+                За що повернули
+                <select name="refund_of" defaultValue={tx.refund_of ?? ""}>
+                  <option value="">— не прив&apos;язано —</option>
+                  {links.map((l) => (
+                    <option key={l.id} value={l.id}>{l.label}</option>
+                  ))}
+                </select>
+                <input type="hidden" name="refund_of_was" value={tx.refund_of ?? ""} />
+                <small className="fn-hint">Повернення візьме категорію витрати й відніметься з неї.</small>
+              </label>
+            )}
             <label className="check">
               <input type="checkbox" name="remember" defaultChecked={needsCategory} /> Запам&apos;ятати для схожих
             </label>

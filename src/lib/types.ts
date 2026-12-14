@@ -217,6 +217,10 @@ export type FinTransaction = {
   source: "mono" | "statement" | "screenshot" | "chat" | "site";
   recurring_id: string | null;
   needs_review: boolean;
+  /** Повернення: витрата, за яку повернули. */
+  refund_of: string | null;
+  /** Витрата: скільки за неї вже повернули (сума прив'язаних повернень). */
+  refunded: number;
 };
 
 export type FinRule = { id: string; pattern: string; category_id: string | null; category: string | null; kind: FinKind | null };

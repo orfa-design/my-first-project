@@ -290,6 +290,8 @@ const finTxFields = z.object({
   external_id: optionalText,
   recurring_id: optionalId,
   needs_review: z.boolean(),
+  /** Повернення: id витрати, за яку повернули. */
+  refund_of: optionalId,
 });
 
 export const finTxInput = finTxFields.extend({
