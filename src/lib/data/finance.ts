@@ -263,6 +263,8 @@ export type TxFilter = {
   month?: string;
   /** Категорія або група (з підкатегоріями). */
   categoryId?: string;
+  /** Уся група цієї категорії (сама група й усі її підкатегорії) — для перемикача підкатегорій. */
+  categoryFamilyOf?: string;
   uncategorized?: boolean;
   kind?: FinKind;
   q?: string;
@@ -278,6 +280,7 @@ export async function listTransactions(f: TxFilter = {}): Promise<FinTransaction
     where true
       ${range ? sql`and t.occurred_on >= ${range.start} and t.occurred_on < ${range.end}` : sql``}
       ${f.categoryId ? sql`and (t.category_id = ${f.categoryId} or c.parent_id = ${f.categoryId})` : sql``}
+      ${f.categoryFamilyOf ? sql`and coalesce(c.parent_id, c.id) = (select coalesce(parent_id, id) from fin_categories where id = ${f.categoryFamilyOf})` : sql``}
       ${f.uncategorized ? sql`and t.category_id is null and t.kind in ('expense', 'income')` : sql``}
       ${f.kind ? sql`and t.kind = ${f.kind}` : sql``}
       ${f.needsReview ? sql`and t.needs_review` : sql``}
