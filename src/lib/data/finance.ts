@@ -223,22 +223,26 @@ async function matchRule(sql: postgres.Sql, description: string): Promise<{ cate
   return rule ?? null;
 }
 
-/** Застосувати правила до операцій без категорії. Повертає, скільки розкладено. */
+/**
+ * Застосувати правила до операцій без категорії. Повертає, скільки розкладено.
+ * Одним запитом: для кожної операції — найдовший шаблон, що міститься в описі (як matchRule).
+ */
 export async function applyRules(): Promise<{ categorized: number }> {
-  const sql = db();
-  const rows = await sql<{ id: string; description: string; kind: FinKind }[]>`
-    select id, description, kind from fin_transactions
-    where category_id is null and kind in ('expense', 'refund', 'income')`;
-  let categorized = 0;
-  for (const row of rows) {
-    const rule = await matchRule(sql, row.description);
-    if (!rule) continue;
-    await sql`update fin_transactions set
-      category_id = ${rule.category_id}, kind = ${rule.kind ?? row.kind}, updated_at = now()
-      where id = ${row.id}`;
-    categorized++;
-  }
-  return { categorized };
+  const rows = await db()`
+    with m as (
+      select t.id, r.category_id, r.kind
+      from fin_transactions t
+      cross join lateral (
+        select category_id, kind from fin_rules
+        where position(pattern in lower(t.description)) > 0
+        order by length(pattern) desc limit 1
+      ) r
+      where t.category_id is null and t.kind in ('expense', 'refund', 'income') and btrim(t.description) <> ''
+    )
+    update fin_transactions t set category_id = m.category_id, kind = coalesce(m.kind, t.kind), updated_at = now()
+    from m where t.id = m.id
+    returning t.id`;
+  return { categorized: rows.length };
 }
 
 // ───────────── Операції
