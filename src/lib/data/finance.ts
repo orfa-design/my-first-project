@@ -404,24 +404,40 @@ export async function suggestRefundLinks(): Promise<{ linked: number }> {
 }
 
 /** Витрати, до яких можна прив'язати повернення: за 30 днів до нього, найближчі першими. */
-export async function refundCandidates(refunds: FinTransaction[]): Promise<Record<string, { id: string; label: string }[]>> {
-  const out: Record<string, { id: string; label: string }[]> = {};
-  if (!refunds.length) return out;
+export type RefundTarget = { id: string; label: string; linked: boolean };
+
+/**
+ * Витрати, до яких можна прив'язати повернення: до 120 днів перед ним (з пошуком — до року),
+ * пошук за описом, категорією чи сумою (ціла частина гривень), за бажанням — лише не менші за повернення.
+ * Уже прив'язана витрата — першою.
+ */
+export async function refundTargets(refundId: string, opts: { q?: string; atLeast?: boolean } = {}): Promise<RefundTarget[]> {
   const sql = db();
-  const rows = await sql<{ refund_id: string; id: string; occurred_on: string; amount: number; description: string }[]>`
-    select r.id as refund_id, e.id, e.occurred_on::text as occurred_on, e.amount::int as amount, e.description
+  const q = (opts.q ?? "").trim().toLowerCase();
+  const num = /^\d+([.,]\d+)?$/.test(q) ? Math.floor(Number(q.replace(",", "."))) : null;
+  const like = `%${q}%`;
+  const rows = await sql<{ id: string; occurred_on: string; amount: number; description: string; category: string | null; linked: boolean }[]>`
+    select e.id, e.occurred_on::text as occurred_on, e.amount::int as amount, e.description,
+      case when p.name is null then c.name else p.name || ' / ' || c.name end as category,
+      (e.id is not distinct from r.refund_of) as linked
     from fin_transactions r
-    cross join lateral (
-      select id, occurred_on, amount, description from fin_transactions
-      where kind = 'expense' and occurred_on between r.occurred_on - 30 and r.occurred_on
-      order by (id = r.refund_of) desc, occurred_on desc, occurred_time desc nulls last limit 40
-    ) e
-    where r.id in ${sql(refunds.map((t) => t.id))}`;
-  for (const x of rows) {
+    join fin_transactions e on e.kind = 'expense'
+    left join fin_categories c on c.id = e.category_id
+    left join fin_categories p on p.id = c.parent_id
+    where r.id = ${refundId}
+      and (e.id is not distinct from r.refund_of or (
+        e.occurred_on between r.occurred_on - ${q ? 366 : 120}::int and r.occurred_on
+        and (${!opts.atLeast}::boolean or e.amount >= r.amount)
+        and (${q === ""}::boolean or lower(e.description) like ${like} or lower(coalesce(c.name, '')) like ${like}
+             or lower(coalesce(p.name, '')) like ${like} or e.amount / 100 = ${num ?? -1}::int)
+      ))
+    order by (e.id is not distinct from r.refund_of) desc, e.occurred_on desc, e.occurred_time desc nulls last
+    limit 40`;
+  return rows.map((x) => {
     const [, mm, dd] = x.occurred_on.split("-");
-    (out[x.refund_id] ??= []).push({ id: x.id, label: `${dd}.${mm} · ${x.description || "без опису"} · ${(x.amount / 100).toFixed(2)} ₴` });
-  }
-  return out;
+    const parts = [`${dd}.${mm}`, x.description || "без опису", `${(x.amount / 100).toFixed(2)} ₴`];
+    return { id: x.id, linked: x.linked, label: parts.join(" · ") + (x.category ? ` · ${x.category}` : "") };
+  });
 }
 
 export async function updateTransaction(id: string, patch: FinTxPatch): Promise<FinTransaction | null> {

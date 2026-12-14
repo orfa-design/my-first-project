@@ -1,9 +1,9 @@
 "use client";
 
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { uah, uahInput } from "@/lib/money";
 import type { FinCategory, FinTransaction } from "@/lib/types";
-import { deleteTxAction, updateTxAction } from "./actions";
+import { deleteTxAction, findRefundTargetsAction, updateTxAction } from "./actions";
 import { ActionForm, DeleteButton } from "./action-form";
 import { CategorySelect, KIND_LABELS, KindPicker } from "./fields";
 
@@ -94,24 +94,14 @@ function amountView(t: FinTransaction) {
 
 /** Категорії для форм редагування — один раз на сторінку, а не в кожному рядку. */
 const Categories = createContext<FinCategory[]>([]);
-/** Повернення → витрати, до яких його можна прив'язати (рахує сервер). */
-const RefundLinks = createContext<Record<string, { id: string; label: string }[]>>({});
-
-export function TxCategories({ categories, links = {}, children }: {
-  categories: FinCategory[];
-  links?: Record<string, { id: string; label: string }[]>;
-  children: ReactNode;
-}) {
-  return (
-    <Categories.Provider value={categories}>
-      <RefundLinks.Provider value={links}>{children}</RefundLinks.Provider>
-    </Categories.Provider>
-  );
+export function TxCategories({ categories, children }: { categories: FinCategory[]; children: ReactNode }) {
+  return <Categories.Provider value={categories}>{children}</Categories.Provider>;
 }
 
 /** Рядок операції. Форма редагування з'являється лише відкритою — так сторінка з сотнями операцій лишається легкою. */
 function TxRow({ tx, pattern }: { tx: FinTransaction; pattern: string }) {
   const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDetailsElement>(null);
   const needsCategory = !tx.category && (tx.kind === "expense" || tx.kind === "income");
   const sub = [
     tx.kind === "transfer" || tx.kind === "ignored" || tx.kind === "refund" ? KIND_LABELS[tx.kind] : null,
@@ -124,7 +114,7 @@ function TxRow({ tx, pattern }: { tx: FinTransaction; pattern: string }) {
   ].filter(Boolean);
   return (
     <li>
-      <details className="fn-tx" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <details ref={ref} className="fn-tx" onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary className="fn-row">
           <span className="n">
             {tx.description || tx.note || KIND_LABELS[tx.kind]}
@@ -136,15 +126,19 @@ function TxRow({ tx, pattern }: { tx: FinTransaction; pattern: string }) {
           </span>
           {amountView(tx)}
         </summary>
-        {open && <TxEdit tx={tx} pattern={pattern} needsCategory={needsCategory} />}
+        {open && <TxEdit tx={tx} pattern={pattern} needsCategory={needsCategory} onCancel={() => ref.current?.removeAttribute("open")} />}
       </details>
     </li>
   );
 }
 
-function TxEdit({ tx, pattern, needsCategory }: { tx: FinTransaction; pattern: string; needsCategory: boolean }) {
+function TxEdit({ tx, pattern, needsCategory, onCancel }: {
+  tx: FinTransaction;
+  pattern: string;
+  needsCategory: boolean;
+  onCancel: () => void;
+}) {
   const categories = useContext(Categories);
-  const links = useContext(RefundLinks)[tx.id];
   return (
         <div className="fn-edit">
           <ActionForm action={updateTxAction.bind(null, tx.id)}>
@@ -154,19 +148,7 @@ function TxEdit({ tx, pattern, needsCategory }: { tx: FinTransaction; pattern: s
               <CategorySelect categories={categories} value={tx.category_id} />
               <input type="hidden" name="category_was" value={tx.category_id ?? ""} />
             </label>
-            {tx.kind === "refund" && links && (
-              <label>
-                За що повернули
-                <select name="refund_of" defaultValue={tx.refund_of ?? ""}>
-                  <option value="">— не прив&apos;язано —</option>
-                  {links.map((l) => (
-                    <option key={l.id} value={l.id}>{l.label}</option>
-                  ))}
-                </select>
-                <input type="hidden" name="refund_of_was" value={tx.refund_of ?? ""} />
-                <small className="fn-hint">Повернення візьме категорію витрати й відніметься з неї.</small>
-              </label>
-            )}
+            {tx.kind === "refund" && <RefundPicker tx={tx} />}
             <label className="check">
               <input type="checkbox" name="remember" defaultChecked={needsCategory} /> Запам&apos;ятати для схожих
             </label>
@@ -197,9 +179,86 @@ function TxEdit({ tx, pattern, needsCategory }: { tx: FinTransaction; pattern: s
             </label>
             <div className="fn-actions">
               <button className="fn-btn">Зберегти</button>
+              <button type="button" className="fn-link" onClick={onCancel}>Скасувати</button>
               <DeleteButton action={deleteTxAction.bind(null, tx.id)} message={`Видалити «${tx.description || "операцію"}»?`} />
             </div>
           </ActionForm>
         </div>
+  );
+}
+
+type Target = { id: string; label: string; linked: boolean };
+
+/**
+ * «За що повернули»: пошук витрати за назвою, категорією чи сумою. Список приходить із сервера
+ * на вимогу — лише коли форма повернення відкрита.
+ */
+function RefundPicker({ tx }: { tx: FinTransaction }) {
+  const [q, setQ] = useState("");
+  const [atLeast, setAtLeast] = useState(true);
+  const [items, setItems] = useState<Target[] | null>(null);
+  const [chosen, setChosen] = useState<Target | null>(null);
+  const [picked, setPicked] = useState<string>(tx.refund_of ?? "");
+  const seq = useRef(0);
+
+  useEffect(() => {
+    const n = ++seq.current;
+    const timer = setTimeout(async () => {
+      const list = await findRefundTargetsAction(tx.id, q, atLeast);
+      if (n !== seq.current) return;
+      setItems(list);
+      const linked = list.find((x) => x.linked);
+      if (linked) setChosen((c) => c ?? linked);
+    }, q ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [tx.id, q, atLeast]);
+
+  const current = picked ? (chosen?.id === picked ? chosen : items?.find((x) => x.id === picked) ?? null) : null;
+  const list = (items ?? []).filter((x) => x.id !== picked);
+
+  return (
+    <div className="fn-pick">
+      <span className="fn-pick-title">За що повернули</span>
+      <input type="hidden" name="refund_of" value={picked} />
+      <input type="hidden" name="refund_of_was" value={tx.refund_of ?? ""} />
+      {picked ? (
+        <div className="fn-pick-chosen">
+          <span>{current?.label ?? "…"}</span>
+          <button type="button" className="fn-link" onClick={() => setPicked("")}>Відв&apos;язати</button>
+        </div>
+      ) : (
+        <p className="fn-hint">Не прив&apos;язано. Знайди витрату — повернення візьме її категорію й відніметься з неї.</p>
+      )}
+      <input
+        type="search"
+        value={q}
+        placeholder="Пошук: назва, категорія або сума"
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+      />
+      <label className="check">
+        <input type="checkbox" checked={atLeast} onChange={(e) => setAtLeast(e.target.checked)} /> Лише витрати від {uah(tx.amount, { exact: true })}
+      </label>
+      <ul className="fn-pick-list" aria-busy={items === null}>
+        {items === null && <li className="fn-hint">Шукаю…</li>}
+        {items !== null && list.length === 0 && !(picked && items.length) && <li className="fn-hint">Нічого не знайдено.</li>}
+        {list.map((x) => (
+          <li key={x.id}>
+            <button
+              type="button"
+              onClick={() => {
+                setChosen(x);
+                setPicked(x.id);
+              }}
+            >
+              {x.label}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <small className="fn-hint">
+        {q ? "Шукаю за рік до повернення." : "Показано витрати за 4 місяці до повернення, найновіші вгорі."}
+      </small>
+    </div>
   );
 }

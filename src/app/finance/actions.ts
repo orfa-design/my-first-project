@@ -14,6 +14,7 @@ import {
   FinRefError,
   markRecurringPaid,
   moveCategory,
+  refundTargets,
   renameCategory,
   saveRule,
   updateRecurring,
@@ -173,4 +174,10 @@ export async function editCategoryAction(id: string, _prev: FormState, formData:
 export async function deleteCategoryAction(id: string, _prev: FormState): Promise<FormState> {
   await requireSession();
   return guarded(() => deleteCategory(id));
+}
+
+/** Пошук витрати для прив'язки повернення (форма «За що повернули»). */
+export async function findRefundTargetsAction(refundId: string, q: string, atLeast: boolean) {
+  await requireSession();
+  return refundTargets(refundId, { q: q.slice(0, 80), atLeast });
 }
