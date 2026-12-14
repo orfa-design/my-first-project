@@ -24,6 +24,7 @@ import {
   renameCategory,
   resolveCategory,
   saveRule,
+  suggestRefundLinks,
   updateRecurring,
   updateTransaction,
 } from "./data/finance";
@@ -53,6 +54,8 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
                                           у пакеті, тож повторний імпорт тієї самої виписки нічого не дублює.
                                           Виписка Привату (.xlsx): python3 -I scripts/privat-xlsx.py файл.xlsx
   tx get <id> | tx update <id> '<json>' | tx delete <id>
+                                          Повернення за конкретну витрату: '{"refund_of": "<id витрати>"}' — бере її категорію
+  refunds link                            Прив'язати ще не прив'язані повернення до витрат (здогадка, позначає «перевірити»)
   categorize <id> <категорія> [--rule "<шаблон>"]   Поставити категорію; --rule — запам'ятати для схожих описів
 
   category list
@@ -84,7 +87,7 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
                                           next_from у відповіді — з якої дати продовжити наступним запитом.`;
 
 /** Копійки → гривні в усьому, що повертаємо (поля сум). */
-const MONEY_KEYS = new Set(["amount", "total", "prev", "spent", "income", "income_partner", "prev_spent", "avg_per_day", "can_per_day", "recurring_due"]);
+const MONEY_KEYS = new Set(["refunded", "amount", "total", "prev", "spent", "income", "income_partner", "prev_spent", "avg_per_day", "can_per_day", "recurring_due"]);
 function toUah(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(toUah);
   if (value && typeof value === "object" && !(value instanceof Date)) {
@@ -222,6 +225,9 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
       }
       break;
 
+    case "refunds":
+      if (action !== "link") throw new HubError("Використання: fin refunds link", 1);
+      return suggestRefundLinks();
     case "rule":
       switch (action) {
         case "list":

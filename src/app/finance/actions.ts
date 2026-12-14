@@ -70,15 +70,21 @@ export async function addTxAction(_prev: FormState, formData: FormData): Promise
 /** Зміни в операції; rule — запам'ятати категорію для схожих описів. */
 export async function updateTxAction(id: string, _prev: FormState, formData: FormData): Promise<FormState> {
   await requireSession();
+  // Повернення: «За що повернули». Якщо прив'язку змінено, а категорію — ні, категорію бере з витрати.
+  const linkField = formData.has("refund_of");
+  const refundOf = linkField ? str(formData, "refund_of") : undefined;
+  const relinked = linkField && refundOf !== str(formData, "refund_of_was");
+  const categoryKept = str(formData, "category") === str(formData, "category_was");
   const parsed = finTxPatch.safeParse({
     date: str(formData, "date"),
     amount: str(formData, "amount"),
     kind: str(formData, "kind"),
     description: str(formData, "description"),
-    category: str(formData, "category"),
+    category: relinked && refundOf && categoryKept ? undefined : str(formData, "category"),
     from_partner: formData.get("from_partner") === "on",
     note: str(formData, "note"),
     needs_review: false,
+    ...(linkField ? { refund_of: refundOf } : {}),
   });
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {

@@ -146,3 +146,4 @@
 .fn-subnav .fn-chip b { font-weight: 600; margin-left: 4px; opacity: .75; }
 .fn-subnav .fn-chip.on b { opacity: 1; }
 .fn-chip-note { opacity: .6; }
+.fn-hint { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); font-weight: 400; }

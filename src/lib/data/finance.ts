@@ -251,7 +251,8 @@ const txColumns = (sql: postgres.Sql) => sql`
   t.id, t.occurred_on, to_char(t.occurred_time, 'HH24:MI') as occurred_time, t.amount::int as amount, t.kind,
   t.account_id, a.name as account, t.description, t.mcc, t.category_id,
   case when p.id is null then c.name else p.name || ' / ' || c.name end as category,
-  t.from_partner, t.note, t.source, t.recurring_id, t.needs_review`;
+  t.from_partner, t.note, t.source, t.recurring_id, t.needs_review, t.refund_of,
+  coalesce((select sum(r.amount) from fin_transactions r where r.refund_of = t.id and r.kind = 'refund'), 0)::int as refunded`;
 
 const txFrom = (sql: postgres.Sql) => sql`
   fin_transactions t
@@ -319,6 +320,11 @@ async function txRow(sql: postgres.Sql, input: FinTxPatch & { external_id?: stri
   const acc = await accountId(sql, account);
   if (acc !== undefined) row.account_id = acc;
   if (category !== undefined) row.category_id = category ? (await resolveCategory(category, kindOfTx(input.kind))).id : null;
+  // Повернення за конкретну витрату бере її категорію (якщо категорію не задано явно).
+  if (input.refund_of && category === undefined) {
+    const [orig] = await sql<{ category_id: string | null }[]>`select category_id from fin_transactions where id = ${input.refund_of}`;
+    if (orig) row.category_id = orig.category_id;
+  }
   return row;
 }
 
@@ -343,10 +349,79 @@ export async function createTransaction(input: FinTxInput, opts: { force?: boole
       if (rule.kind) row.kind = rule.kind;
     }
   }
+  if (row.kind === "refund" && !row.refund_of) {
+    const guess = await guessRefundOf(sql, { date: input.date, amount: input.amount, account_id: row.account_id as string | null, description: input.description });
+    if (guess) Object.assign(row, { refund_of: guess.id, category_id: guess.category_id ?? row.category_id ?? null, needs_review: true });
+  }
   const [{ id }] = await sql<{ id: string }[]>`insert into fin_transactions ${sql(row)} returning id`;
   if (!input.recurring_id && row.kind === "expense") await linkRecurring(sql, id);
   else if (input.recurring_id) await advanceRecurring(sql, input.recurring_id);
   return { created: (await getTransaction(id))! };
+}
+
+/**
+ * Здогадка, за яку витрату повернули гроші: друзі за спільне («Від: …») — витрата за 0–3 дні до того,
+ * що більша за повернення (не більш ніж ушестеро); найближча в часі. Скасування й повернення
+ * магазину — витрата з тією самою назвою за 14 днів. Позначається «перевірити».
+ */
+async function guessRefundOf(sql: postgres.Sql, r: { date: string; amount: number; account_id: string | null; description: string }) {
+  const desc = r.description.toLowerCase();
+  const merchant = desc.replace(/^(скасування\.|повернення коштів,?)\s*/, "").trim();
+  if (merchant && merchant !== desc) {
+    const [m] = await sql<{ id: string; category_id: string | null }[]>`
+      select id, category_id from fin_transactions
+      where kind = 'expense' and lower(description) like ${"%" + merchant + "%"}
+        and occurred_on between ${r.date}::date - 14 and ${r.date}::date and amount >= ${r.amount}
+      order by occurred_on desc, occurred_time desc nulls last limit 1`;
+    return m ?? null;
+  }
+  if (!/^в[іi]д: /.test(desc)) return null;
+  const [m] = await sql<{ id: string; category_id: string | null }[]>`
+    select t.id, t.category_id from fin_transactions t
+    where t.kind = 'expense' and t.occurred_on between ${r.date}::date - 3 and ${r.date}::date
+      and t.amount > ${r.amount} and t.amount <= ${r.amount * 6}
+      and t.category_id is not null
+      and coalesce((select sum(x.amount) from fin_transactions x where x.refund_of = t.id), 0) + ${r.amount} < t.amount
+    order by t.occurred_on desc, t.occurred_time desc nulls last limit 1`;
+  return m ?? null;
+}
+
+/** Прив'язати до витрат ті повернення, що ще без витрати (для вже імпортованих). Усі — «перевірити». */
+export async function suggestRefundLinks(): Promise<{ linked: number }> {
+  const sql = db();
+  const rows = await sql<{ id: string; date: string; amount: number; account_id: string | null; description: string }[]>`
+    select id, occurred_on::text as date, amount::int as amount, account_id, description from fin_transactions
+    where kind = 'refund' and refund_of is null order by occurred_on`;
+  let linked = 0;
+  for (const r of rows) {
+    const guess = await guessRefundOf(sql, r);
+    if (!guess) continue;
+    await sql`update fin_transactions set refund_of = ${guess.id}, category_id = coalesce(${guess.category_id}, category_id),
+      needs_review = true, updated_at = now() where id = ${r.id}`;
+    linked++;
+  }
+  return { linked };
+}
+
+/** Витрати, до яких можна прив'язати повернення: за 30 днів до нього, найближчі першими. */
+export async function refundCandidates(refunds: FinTransaction[]): Promise<Record<string, { id: string; label: string }[]>> {
+  const out: Record<string, { id: string; label: string }[]> = {};
+  if (!refunds.length) return out;
+  const sql = db();
+  const rows = await sql<{ refund_id: string; id: string; occurred_on: string; amount: number; description: string }[]>`
+    select r.id as refund_id, e.id, e.occurred_on::text as occurred_on, e.amount::int as amount, e.description
+    from fin_transactions r
+    cross join lateral (
+      select id, occurred_on, amount, description from fin_transactions
+      where kind = 'expense' and occurred_on between r.occurred_on - 30 and r.occurred_on
+      order by (id = r.refund_of) desc, occurred_on desc, occurred_time desc nulls last limit 40
+    ) e
+    where r.id in ${sql(refunds.map((t) => t.id))}`;
+  for (const x of rows) {
+    const [, mm, dd] = x.occurred_on.split("-");
+    (out[x.refund_id] ??= []).push({ id: x.id, label: `${dd}.${mm} · ${x.description || "без опису"} · ${(x.amount / 100).toFixed(2)} ₴` });
+  }
+  return out;
 }
 
 export async function updateTransaction(id: string, patch: FinTxPatch): Promise<FinTransaction | null> {
