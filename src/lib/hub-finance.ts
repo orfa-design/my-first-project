@@ -64,7 +64,8 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
   tx get <id> | tx update <id> '<json>' | tx delete <id>
                                           Повернення за конкретну витрату: '{"refund_of": "<id витрати>"}' — бере її категорію
                                           Мітка: '{"tag": "✈️ Мадейра"}' (нова назва — створиться), '{"tag": null}' — зняти
-  refunds link                            Прив'язати ще не прив'язані повернення до витрат (здогадка, позначає «перевірити»)
+  refunds link [--redo]                   Прив'язати ще не прив'язані повернення до витрат (здогадка, позначає «перевірити»);
+                                          --redo — переглянути й ще неперевірені здогадки. Витрата — не пізніша за повернення.
   categorize <id> <категорія> [--rule "<шаблон>"]   Поставити категорію; --rule — запам'ятати для схожих описів
 
   category list
@@ -277,7 +278,7 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
 
     case "refunds":
       if (action !== "link") throw new HubError("Використання: fin refunds link", 1);
-      return suggestRefundLinks();
+      return suggestRefundLinks({ redo: Boolean(flags.redo) });
     case "rule":
       switch (action) {
         case "list":

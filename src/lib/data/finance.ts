@@ -361,7 +361,7 @@ export async function createTransaction(input: FinTxInput, opts: { force?: boole
     }
   }
   if (row.kind === "refund" && !row.refund_of) {
-    const guess = await guessRefundOf(sql, { date: input.date, amount: input.amount, account_id: row.account_id as string | null, description: input.description });
+    const guess = await guessRefundOf(sql, { date: input.date, time: input.time ?? null, amount: input.amount, description: input.description });
     if (guess) Object.assign(row, { refund_of: guess.id, category_id: guess.category_id ?? row.category_id ?? null, needs_review: true });
   }
   const [{ id }] = await sql<{ id: string }[]>`insert into fin_transactions ${sql(row)} returning id`;
@@ -375,36 +375,56 @@ export async function createTransaction(input: FinTxInput, opts: { force?: boole
  * що більша за повернення (не більш ніж ушестеро); найближча в часі. Скасування й повернення
  * магазину — витрата з тією самою назвою за 14 днів. Позначається «перевірити».
  */
-async function guessRefundOf(sql: postgres.Sql, r: { date: string; amount: number; account_id: string | null; description: string }) {
+/**
+ * Здогадка, за яку витрату повернення. Витрата завжди НЕ пізніша за повернення (той самий день — за часом).
+ * «Скасування. X» / «Повернення коштів, X» — остання витрата в X за 14 днів, не менша за повернення.
+ * «Від: …» (друзі за спільне) — витрата за 3 дні до повернення (до 15 разів більша), яку ще не покрито
+ * повністю; першою — та сама сума (купила для когось), далі — найближча до повернення. Якщо за витрату хтось
+ * уже скинувся протягом останніх 3 годин (кілька друзів за один рахунок), межа «до 15 разів» для неї не діє.
+ */
+async function guessRefundOf(sql: postgres.Sql, r: { date: string; time: string | null; amount: number; description: string; id?: string }) {
   const desc = r.description.toLowerCase();
+  const notLater = sql`(t.occurred_on < ${r.date}::date or (t.occurred_on = ${r.date}::date
+    and (${r.time}::time is null or t.occurred_time is null or t.occurred_time <= ${r.time}::time)))`;
   const merchant = desc.replace(/^(скасування\.|повернення коштів,?)\s*/, "").trim();
   if (merchant && merchant !== desc) {
     const [m] = await sql<{ id: string; category_id: string | null }[]>`
-      select id, category_id from fin_transactions
-      where kind = 'expense' and lower(description) like ${"%" + merchant + "%"}
-        and occurred_on between ${r.date}::date - 14 and ${r.date}::date and amount >= ${r.amount}
-      order by occurred_on desc, occurred_time desc nulls last limit 1`;
+      select t.id, t.category_id from fin_transactions t
+      where t.kind = 'expense' and lower(t.description) like ${"%" + merchant + "%"}
+        and t.occurred_on >= ${r.date}::date - 14 and ${notLater} and t.amount >= ${r.amount}
+        and coalesce((select sum(x.amount) from fin_transactions x where x.refund_of = t.id and x.id is distinct from ${r.id ?? null}::uuid), 0) + ${r.amount} <= t.amount
+      order by (t.amount = ${r.amount}) desc, t.occurred_on desc, t.occurred_time desc nulls last limit 1`;
     return m ?? null;
   }
   if (!/^в[іi]д: /.test(desc)) return null;
+  // За цю витрату щойно (до 3 годин тому) вже скидався хтось інший — тоді вона може бути й більшою за 15 переказів.
+  const at = sql`(${r.date}::date + coalesce(${r.time}::time, '23:59'::time))`;
+  const burst = sql`exists (select 1 from fin_transactions x where x.refund_of = t.id and x.kind = 'refund'
+    and x.id is distinct from ${r.id ?? null}::uuid
+    and x.occurred_on + coalesce(x.occurred_time, '12:00'::time) between ${at} - interval '3 hours' and ${at})`;
   const [m] = await sql<{ id: string; category_id: string | null }[]>`
     select t.id, t.category_id from fin_transactions t
-    where t.kind = 'expense' and t.occurred_on between ${r.date}::date - 3 and ${r.date}::date
-      and t.amount > ${r.amount} and t.amount <= ${r.amount * 6}
-      and t.category_id is not null
-      and coalesce((select sum(x.amount) from fin_transactions x where x.refund_of = t.id), 0) + ${r.amount} < t.amount
-    order by t.occurred_on desc, t.occurred_time desc nulls last limit 1`;
+    where t.kind = 'expense' and t.occurred_on >= ${r.date}::date - 3 and ${notLater}
+      and t.amount >= ${r.amount} and t.category_id is not null
+      and (t.amount <= ${r.amount * 15} or ${burst})
+      and coalesce((select sum(x.amount) from fin_transactions x where x.refund_of = t.id and x.id is distinct from ${r.id ?? null}::uuid), 0) + ${r.amount} <= t.amount
+    order by (t.amount = ${r.amount}) desc,
+      t.occurred_on desc, t.occurred_time desc nulls last
+    limit 1`;
   return m ?? null;
 }
 
 /** Прив'язати до витрат ті повернення, що ще без витрати (для вже імпортованих). Усі — «перевірити». */
-export async function suggestRefundLinks(): Promise<{ linked: number }> {
+export async function suggestRefundLinks(opts: { redo?: boolean } = {}): Promise<{ linked: number }> {
   const sql = db();
-  const rows = await sql<{ id: string; date: string; amount: number; account_id: string | null; description: string }[]>`
-    select id, occurred_on::text as date, amount::int as amount, account_id, description from fin_transactions
-    where kind = 'refund' and refund_of is null order by occurred_on`;
+  const rows = await sql<{ id: string; date: string; time: string | null; amount: number; description: string }[]>`
+    select id, occurred_on::text as date, to_char(occurred_time, 'HH24:MI') as time, amount::int as amount, description
+    from fin_transactions
+    where kind = 'refund' and (refund_of is null ${opts.redo ? sql`or needs_review` : sql``})
+    order by occurred_on, occurred_time nulls first`;
   let linked = 0;
   for (const r of rows) {
+    if (opts.redo) await sql`update fin_transactions set refund_of = null where id = ${r.id} and needs_review`;
     const guess = await guessRefundOf(sql, r);
     if (!guess) continue;
     await sql`update fin_transactions set refund_of = ${guess.id}, category_id = coalesce(${guess.category_id}, category_id),
@@ -438,6 +458,7 @@ export async function refundTargets(refundId: string, opts: { q?: string; atLeas
     where r.id = ${refundId}
       and (e.id is not distinct from r.refund_of or (
         e.occurred_on between r.occurred_on - ${q ? 366 : 120}::int and r.occurred_on
+        and (e.occurred_on < r.occurred_on or r.occurred_time is null or e.occurred_time is null or e.occurred_time <= r.occurred_time)
         and (${!opts.atLeast}::boolean or e.amount >= r.amount)
         and (${q === ""}::boolean or lower(e.description) like ${like} or lower(coalesce(c.name, '')) like ${like}
              or lower(coalesce(p.name, '')) like ${like} or e.amount / 100 = ${num ?? -1}::int)
