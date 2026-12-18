@@ -39,11 +39,12 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
   const q = one(params, "q");
   const uncategorized = one(params, "u") === "1";
   const review = one(params, "r") === "1";
+  const invest = one(params, "i") === "1";
   const categoryId = one(params, "c");
   const kindRaw = one(params, "k");
   const kind = FIN_KINDS.includes(kindRaw as FinKind) ? (kindRaw as FinKind) : undefined;
   // Пошук і «Нерозібране» — за весь час; інакше — по місяцях.
-  const allTime = Boolean(q || uncategorized || review);
+  const allTime = Boolean(q || uncategorized || review || invest);
   const mRaw = one(params, "m");
   const month = mRaw && /^\d{4}-\d{2}$/.test(mRaw) ? mRaw : today.slice(0, 7);
 
@@ -52,7 +53,7 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
   const [txs, categories, accounts] = await Promise.all([
     browseGroup
       ? listTransactions({ month, categoryFamilyOf: categoryId })
-      : listTransactions({ month: allTime ? undefined : month, q, uncategorized, needsReview: review, categoryId, kind }),
+      : listTransactions({ month: allTime ? undefined : month, q, uncategorized, needsReview: review, invest, categoryId, kind }),
     listCategories(),
     listAccounts(),
   ]);
@@ -75,7 +76,7 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
         <Link href={`/finance?m=${month}`} className="fn-up">‹ Огляд · {MONTHS[m - 1]}</Link>
       )}
       {allTime ? (
-        <h1 className="fn-title">{uncategorized ? "Нерозібране" : review ? "Перевірити" : "Пошук"}</h1>
+        <h1 className="fn-title">{uncategorized ? "Нерозібране" : review ? "Перевірити" : invest ? "Інвестиції" : "Пошук"}</h1>
       ) : (
         <div className="fn-month">
           <Link href={link({ m: shiftMonth(month, -1) })} aria-label="Попередній місяць">‹</Link>
@@ -94,7 +95,7 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
         )}
         {category && !showGroup && <span className="fn-chip on">{category.path}</span>}
         {kind && <span className="fn-chip on">{KIND_LABELS[kind]}</span>}
-        {(q || review) && <Link href="/finance/transactions" className="fn-chip on">Скинути ✕</Link>}
+        {(q || review || invest) && <Link href="/finance/transactions" className="fn-chip on">Скинути ✕</Link>}
       </div>
 
       {txs.length === 0 && (

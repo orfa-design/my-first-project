@@ -253,7 +253,7 @@ const txColumns = (sql: postgres.Sql) => sql`
   t.id, t.occurred_on, to_char(t.occurred_time, 'HH24:MI') as occurred_time, t.amount::int as amount, t.kind,
   t.account_id, a.name as account, t.description, t.mcc, t.category_id,
   case when p.id is null then c.name else p.name || ' / ' || c.name end as category,
-  t.from_partner, t.note, t.source, t.recurring_id, t.needs_review, t.refund_of, t.tag_id, g.name as tag,
+  t.from_partner, t.note, t.source, t.recurring_id, t.needs_review, t.refund_of, t.tag_id, g.name as tag, t.invest,
   coalesce((select sum(r.amount) from fin_transactions r where r.refund_of = t.id and r.kind = 'refund'), 0)::int as refunded`;
 
 const txFrom = (sql: postgres.Sql) => sql`
@@ -274,6 +274,8 @@ export type TxFilter = {
   q?: string;
   needsReview?: boolean;
   tagId?: string;
+  /** Інвестиції: вкладення, повернення вкладеного і купони. */
+  invest?: boolean;
   limit?: number;
 };
 
@@ -290,6 +292,7 @@ export async function listTransactions(f: TxFilter = {}): Promise<FinTransaction
       ${f.kind ? sql`and t.kind = ${f.kind}` : sql``}
       ${f.needsReview ? sql`and t.needs_review` : sql``}
       ${f.tagId ? sql`and t.tag_id = ${f.tagId}` : sql``}
+      ${f.invest ? sql`and (t.invest is not null or (t.kind = 'income' and ${isCoupon(sql)}))` : sql``}
       ${f.q ? sql`and (t.description ilike ${"%" + f.q + "%"} or t.note ilike ${"%" + f.q + "%"})` : sql``}
     order by t.occurred_on desc, t.occurred_time desc nulls last, t.created_at desc
     limit ${f.limit ?? 500}`;
@@ -321,6 +324,9 @@ async function txRow(sql: postgres.Sql, input: FinTxPatch & { external_id?: stri
   const { date, time, account, category, tag, ...rest } = input;
   const row: Record<string, unknown> = { ...rest };
   if (tag !== undefined) row.tag_id = tag ? (await resolveTag(tag)).id : null;
+  // Інвестиція — завжди переказ «між своїми» без категорії; інший тип знімає позначку.
+  if (input.invest) Object.assign(row, { kind: "transfer", ...(category === undefined ? { category_id: null } : {}) });
+  else if (input.kind && input.kind !== "transfer" && input.invest === undefined) row.invest = null;
   if (date !== undefined) row.occurred_on = date;
   if (time !== undefined) row.occurred_time = time;
   const acc = await accountId(sql, account);
@@ -353,7 +359,10 @@ export async function createTransaction(input: FinTxInput, opts: { force?: boole
     if (dups.length) return { duplicates: dups };
   }
   const row = await txRow(sql, input);
-  if (!row.category_id && input.kind !== "transfer" && input.kind !== "ignored") {
+  // Купівля чи погашення облігацій з виписки — вкладення / повернення вкладеного, а не витрата чи дохід.
+  const inv = input.invest === undefined ? guessInvest(input.description) : null;
+  if (inv) Object.assign(row, { kind: "transfer", invest: inv });
+  if (!row.category_id && row.kind !== "transfer" && row.kind !== "ignored") {
     const rule = await matchRule(sql, input.description);
     if (rule) {
       row.category_id = rule.category_id;
@@ -822,4 +831,42 @@ export async function tagBreakdown(id: string): Promise<{ category: string; tota
     where t.tag_id = ${id} and t.kind in ('expense', 'refund')
     group by 1 having sum(case t.kind when 'expense' then t.amount else -t.amount end) <> 0
     order by 2 desc`;
+}
+
+// ───────────── Інвестиції: вкладення й повернення — перекази «між своїми», купони — дохід
+
+/** Купон чи відсотки: дохід у категорії «Відсотки й купони» (або в її підкатегорії). */
+const isCoupon = (sql: postgres.Sql) => sql`(lower(c.name) = 'відсотки й купони' or lower(p.name) = 'відсотки й купони')`;
+
+/** За описом банку: погашення облігацій — out, купівля — in. */
+export function guessInvest(description: string): "in" | "out" | null {
+  const d = description.toLowerCase();
+  if (/погашення.{0,20}(цп|облігац|овдп)/.test(d)) return "out";
+  if (/(купівл|придбанн).{0,20}(цп|облігац|овдп)/.test(d)) return "in";
+  return null;
+}
+
+export type FinInvestSummary = {
+  /** Усього вкладено / повернулося, копійки. */
+  invested: number;
+  returned: number;
+  /** Купони й відсотки: усього і за місяць. */
+  income: number;
+  income_month: number;
+  count: number;
+};
+
+export async function investSummary(month: string): Promise<FinInvestSummary> {
+  const sql = db();
+  const r = monthRange(month);
+  const [row] = await sql<FinInvestSummary[]>`
+    select
+      coalesce(sum(t.amount) filter (where t.invest = 'in'), 0)::int as invested,
+      coalesce(sum(t.amount) filter (where t.invest = 'out'), 0)::int as returned,
+      coalesce(sum(t.amount) filter (where t.kind = 'income' and ${isCoupon(sql)}), 0)::int as income,
+      coalesce(sum(t.amount) filter (where t.kind = 'income' and ${isCoupon(sql)}
+        and t.occurred_on >= ${r.start} and t.occurred_on < ${r.end}), 0)::int as income_month,
+      count(*) filter (where t.invest is not null or (t.kind = 'income' and ${isCoupon(sql)}))::int as count
+    from ${txFrom(sql)}`;
+  return row;
 }
