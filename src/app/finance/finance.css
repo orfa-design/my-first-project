@@ -160,3 +160,10 @@
 .fn-tagcats li { padding: 8px 0; }
 .fn-tagcats div { display: flex; justify-content: space-between; font-size: 14px; }
 .fn-tagcats i { display: block; height: 4px; border-radius: 2px; background: var(--lime); margin-top: 6px; }
+.fn-inv { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fn-inv > div { background: var(--card); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.fn-inv span { font-size: 12px; color: var(--muted); }
+.fn-inv b { font-family: var(--fn-title), sans-serif; font-size: 20px; font-weight: 700; }
+.fn-inv b.plus { color: var(--lime); }
+.fn-inv small { font-size: 12px; color: var(--muted); }
+.fn-more { display: inline-block; margin-top: 10px; font-size: 13px; color: var(--lime); }

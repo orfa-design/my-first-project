@@ -224,6 +224,8 @@ export type FinTransaction = {
   /** Мітка (поїздка, ремонт…), одна на операцію. */
   tag_id: string | null;
   tag: string | null;
+  /** Переказ-інвестиція: in — вкладення, out — повернення вкладеного. */
+  invest: "in" | "out" | null;
 };
 
 export type FinTag = {

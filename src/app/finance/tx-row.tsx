@@ -111,7 +111,8 @@ function TxRow({ tx, pattern }: { tx: FinTransaction; pattern: string }) {
   const ref = useRef<HTMLDetailsElement>(null);
   const needsCategory = !tx.category && (tx.kind === "expense" || tx.kind === "income");
   const sub = [
-    tx.kind === "transfer" || tx.kind === "ignored" || tx.kind === "refund" ? KIND_LABELS[tx.kind] : null,
+    tx.invest === "in" ? "вкладення" : tx.invest === "out" ? "повернення вкладень" : null,
+    !tx.invest && (tx.kind === "transfer" || tx.kind === "ignored" || tx.kind === "refund") ? KIND_LABELS[tx.kind] : null,
     tx.category,
     tx.from_partner ? "від чоловіка" : null,
     tx.kind === "refund" && tx.refund_of ? "за витрату" : null,
@@ -184,6 +185,17 @@ function TxEdit({ tx, pattern, needsCategory, onCancel }: {
               <input name="note" defaultValue={tx.note ?? ""} />
             </label>
             <TagField value={tx.tag} tags={tags} />
+            {(tx.kind === "transfer" || tx.kind === "expense" || tx.kind === "income") && (
+              <label>
+                Інвестиції
+                <select name="invest" defaultValue={tx.invest ?? ""}>
+                  <option value="">— ні —</option>
+                  <option value="in">Вкладення</option>
+                  <option value="out">Повернення вкладеного</option>
+                </select>
+                <small className="fn-hint">Вкладення — купила облігації чи поповнила брокера; повернення — погашення чи продаж. Не витрата й не дохід: стане переказом «Між своїми» і піде в блок «Інвестиції». Купони — дохід у «Відсотки й купони».</small>
+              </label>
+            )}
             <label className="check">
               <input type="checkbox" name="from_partner" defaultChecked={tx.from_partner} /> Дохід від чоловіка
             </label>

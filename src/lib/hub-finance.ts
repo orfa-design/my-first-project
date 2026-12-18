@@ -16,6 +16,7 @@ import {
   getRecurring,
   getTag,
   getTransaction,
+  investSummary,
   listAccounts,
   listCategories,
   listRecurring,
@@ -75,6 +76,11 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
   category merge <id> <id куди>
   category delete <id>                    Операції стають «Нерозібраними»
 
+  invest [РРРР-ММ]                        Інвестиції: вкладено, повернулося, купони (усього й за місяць) і операції.
+                                          Вкладення/повернення — переказ: tx update <id> '{"invest": "in" | "out" | null}'.
+                                          Купон чи відсотки — дохід у категорії «Відсотки й купони».
+                                          Купівля й погашення облігацій з виписок позначаються самі.
+
   Мітки — поверх категорій зшивають витрати однієї поїздки чи проєкту; одна мітка на операцію.
   tag list                                Усі мітки: дати, скільки витрачено (повернення віднімаються), операцій
   tag show <id|назва>                     Мітка, розбивка за категоріями, операції і кандидати за її дні
@@ -106,7 +112,7 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
                                           next_from у відповіді — з якої дати продовжити наступним запитом.`;
 
 /** Копійки → гривні в усьому, що повертаємо (поля сум). */
-const MONEY_KEYS = new Set(["refunded", "amount", "total", "prev", "spent", "income", "income_partner", "prev_spent", "avg_per_day", "can_per_day", "recurring_due"]);
+const MONEY_KEYS = new Set(["refunded", "invested", "returned", "income_month", "amount", "total", "prev", "spent", "income", "income_partner", "prev_spent", "avg_per_day", "can_per_day", "recurring_due"]);
 function toUah(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(toUah);
   if (value && typeof value === "object" && !(value instanceof Date)) {
@@ -275,6 +281,9 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
         }
       }
       break;
+
+    case "invest":
+      return { ...(await investSummary(month(action))), transactions: await listTransactions({ invest: true }) };
 
     case "refunds":
       if (action !== "link") throw new HubError("Використання: fin refunds link", 1);

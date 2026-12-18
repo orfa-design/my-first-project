@@ -294,6 +294,11 @@ const finTxFields = z.object({
   refund_of: optionalId,
   /** Мітка (назва або id); нової назви — створиться. null — зняти. */
   tag: optionalText,
+  /** Інвестиції (лише для переказів): in — вкладення, out — повернення вкладеного; null — звичайний переказ. */
+  invest: z
+    .enum(["in", "out", ""])
+    .transform((v) => (v === "" ? null : v))
+    .nullish(),
 });
 
 export const finTxInput = finTxFields.extend({

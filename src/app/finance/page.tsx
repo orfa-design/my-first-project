@@ -3,7 +3,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { getMonthSummary, listAccounts, listCategories, listTransactions, shiftMonth } from "@/lib/data/finance";
+import { getMonthSummary, investSummary, listAccounts, listCategories, listTransactions, shiftMonth } from "@/lib/data/finance";
 import { todayKyiv } from "@/lib/dates";
 import { uah } from "@/lib/money";
 import { setViewAction } from "./actions";
@@ -38,8 +38,9 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
   const month = raw && /^\d{4}-\d{2}$/.test(raw) && raw <= thisMonth ? raw : thisMonth;
   // Вигляд «Куди йдуть гроші»: за категоріями (типово) чи витрати за датою — як вибрала востаннє.
   const view = (await cookies()).get("fn_view")?.value === "list" ? "list" : "groups";
-  const [s, categories, accounts, txs] = await Promise.all([
+  const [s, inv, categories, accounts, txs] = await Promise.all([
     getMonthSummary(month, today),
+    investSummary(month),
     listCategories(),
     listAccounts(),
     view === "list" ? listTransactions({ month }) : Promise.resolve([]),
@@ -232,6 +233,38 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
               })}
             </ul>
           )}
+        </section>
+      )}
+
+      {inv.count > 0 && (
+        <section className="fn-sec">
+          <h2>
+            Інвестиції
+            <small>не рахуються у витратах</small>
+          </h2>
+          <div className="fn-inv">
+            <div>
+              <span>Зараз вкладено</span>
+              <b>{inv.invested >= inv.returned ? uah(inv.invested - inv.returned) : "—"}</b>
+            </div>
+            <div>
+              <span>Заробила купонами</span>
+              <b className="plus">+{uah(inv.income)}</b>
+              {inv.income_month > 0 && <small>+{uah(inv.income_month)} цього місяця</small>}
+            </div>
+            <div>
+              <span>Вкладено всього</span>
+              <b>{uah(inv.invested)}</b>
+            </div>
+            <div>
+              <span>Повернулося</span>
+              <b>{uah(inv.returned)}</b>
+            </div>
+          </div>
+          {inv.returned > inv.invested && (
+            <p className="fn-hint">Повернулося більше, ніж записано вкладень: купівля, мабуть, була до початку записів. Скажи Claude, коли й на скільки купила, — і «зараз вкладено» порахується.</p>
+          )}
+          <Link href="/finance/transactions?i=1" className="fn-more">Усі операції з інвестиціями →</Link>
         </section>
       )}
 

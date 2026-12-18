@@ -90,6 +90,7 @@ export async function updateTxAction(id: string, _prev: FormState, formData: For
     category: relinked && refundOf && categoryKept ? undefined : str(formData, "category"),
     from_partner: formData.get("from_partner") === "on",
     note: str(formData, "note"),
+    ...(formData.has("invest") ? { invest: str(formData, "invest") } : {}),
     // Нову прив'язку без своєї мітки — мітку бере з витрати.
     ...(formData.has("tag") && !(relinked && refundOf && !str(formData, "tag")) ? { tag: str(formData, "tag") } : {}),
     needs_review: false,
