@@ -167,3 +167,6 @@
 .fn-inv b.plus { color: var(--lime); }
 .fn-inv small { font-size: 12px; color: var(--muted); }
 .fn-more { display: inline-block; margin-top: 10px; font-size: 13px; color: var(--lime); }
+.fn-pos { margin-top: 10px; }
+.fn-pos b.plus { color: var(--lime); }
+.fn-pos b.minus { color: var(--coral); }

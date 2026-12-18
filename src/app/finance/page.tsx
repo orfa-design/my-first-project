@@ -3,7 +3,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { getMonthSummary, investSummary, listAccounts, listCategories, listTransactions, shiftMonth } from "@/lib/data/finance";
+import { getMonthSummary, investSummary, listAccounts, listInvestments, listCategories, listTransactions, shiftMonth } from "@/lib/data/finance";
 import { todayKyiv } from "@/lib/dates";
 import { uah } from "@/lib/money";
 import { setViewAction } from "./actions";
@@ -38,9 +38,10 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
   const month = raw && /^\d{4}-\d{2}$/.test(raw) && raw <= thisMonth ? raw : thisMonth;
   // Вигляд «Куди йдуть гроші»: за категоріями (типово) чи витрати за датою — як вибрала востаннє.
   const view = (await cookies()).get("fn_view")?.value === "list" ? "list" : "groups";
-  const [s, inv, categories, accounts, txs] = await Promise.all([
+  const [s, inv, positions, categories, accounts, txs] = await Promise.all([
     getMonthSummary(month, today),
     investSummary(month),
+    listInvestments(),
     listCategories(),
     listAccounts(),
     view === "list" ? listTransactions({ month }) : Promise.resolve([]),
@@ -245,24 +246,40 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
           <div className="fn-inv">
             <div>
               <span>Зараз вкладено</span>
-              <b>{inv.invested >= inv.returned ? uah(inv.invested - inv.returned) : "—"}</b>
+              <b>{uah(inv.current)}</b>
             </div>
             <div>
               <span>Заробила купонами</span>
               <b className="plus">+{uah(inv.income)}</b>
               {inv.income_month > 0 && <small>+{uah(inv.income_month)} цього місяця</small>}
             </div>
-            <div>
-              <span>Вкладено всього</span>
-              <b>{uah(inv.invested)}</b>
-            </div>
-            <div>
-              <span>Повернулося</span>
-              <b>{uah(inv.returned)}</b>
-            </div>
           </div>
-          {inv.returned > inv.invested && (
-            <p className="fn-hint">Повернулося більше, ніж записано вкладень: купівля, мабуть, була до початку записів. Скажи Claude, коли й на скільки купила, — і «зараз вкладено» порахується.</p>
+          {positions.length > 0 && (
+            <ul className="fn-pos">
+              {positions.map((v) => {
+                const result = v.returned + v.income - v.invested;
+                return (
+                  <li key={v.id} className="fn-row">
+                    <span className="n">
+                      {v.name}
+                      <small>
+                        {v.closed ? "погашена" : "працює"}
+                        {v.invested > 0 ? ` · вкладено ${uah(v.invested, { exact: true })}` : ""}
+                        {v.income > 0 ? ` · купони ${uah(v.income, { exact: true })}` : ""}
+                      </small>
+                    </span>
+                    {v.closed ? (
+                      <b className={result >= 0 ? "plus" : "minus"}>{result >= 0 ? "+" : "−"}{uah(Math.abs(result), { exact: true })}</b>
+                    ) : (
+                      <b>{uah(v.invested - v.returned, { exact: true })}</b>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {inv.closed_profit !== 0 && (
+            <p className="fn-hint">Погашені разом принесли {inv.closed_profit > 0 ? "+" : "−"}{uah(Math.abs(inv.closed_profit), { exact: true })} понад вкладене.</p>
           )}
           <Link href="/finance/transactions?i=1" className="fn-more">Усі операції з інвестиціями →</Link>
         </section>

@@ -295,6 +295,8 @@ const finTxFields = z.object({
   /** Мітка (назва або id); нової назви — створиться. null — зняти. */
   tag: optionalText,
   /** Інвестиції (лише для переказів): in — вкладення, out — повернення вкладеного; null — звичайний переказ. */
+  /** Позиція (облігація) з fin invest list. */
+  investment_id: optionalId,
   invest: z
     .enum(["in", "out", ""])
     .transform((v) => (v === "" ? null : v))
