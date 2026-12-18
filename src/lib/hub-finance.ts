@@ -16,7 +16,12 @@ import {
   getRecurring,
   getTag,
   getTransaction,
+  createInvestment,
+  deleteInvestment,
   investSummary,
+  linkInvestment,
+  listInvestments,
+  updateInvestment,
   listAccounts,
   listCategories,
   listRecurring,
@@ -76,7 +81,11 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
   category merge <id> <id куди>
   category delete <id>                    Операції стають «Нерозібраними»
 
-  invest [РРРР-ММ]                        Інвестиції: вкладено, повернулося, купони (усього й за місяць) і операції.
+  invest [РРРР-ММ]                        Інвестиції: зараз вкладено, купони, позиції й операції.
+  invest list | invest add '{"name": "ОВДП UA4000237416", "isin": "UA4000237416"}' | invest update <id> '<json>'
+  invest delete <id> | invest link <id позиції|null> <id операції>…   Позиція (облігація): купівля, купони, погашення.
+                                          Погашена — коли є повернення вкладеного; тоді видно, скільки заробила.
+                                          Операції з ISIN в описі прив'язуються самі.
                                           Вкладення/повернення — переказ: tx update <id> '{"invest": "in" | "out" | null}'.
                                           Купон чи відсотки — дохід у категорії «Відсотки й купони».
                                           Купівля й погашення облігацій з виписок позначаються самі.
@@ -112,7 +121,7 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
                                           next_from у відповіді — з якої дати продовжити наступним запитом.`;
 
 /** Копійки → гривні в усьому, що повертаємо (поля сум). */
-const MONEY_KEYS = new Set(["refunded", "invested", "returned", "income_month", "amount", "total", "prev", "spent", "income", "income_partner", "prev_spent", "avg_per_day", "can_per_day", "recurring_due"]);
+const MONEY_KEYS = new Set(["refunded", "invested", "returned", "income_month", "current", "closed_profit", "amount", "total", "prev", "spent", "income", "income_partner", "prev_spent", "avg_per_day", "can_per_day", "recurring_due"]);
 function toUah(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(toUah);
   if (value && typeof value === "object" && !(value instanceof Date)) {
@@ -283,7 +292,28 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
       break;
 
     case "invest":
-      return { ...(await investSummary(month(action))), transactions: await listTransactions({ invest: true }) };
+      switch (action) {
+        case "list":
+          return listInvestments();
+        case "add": {
+          const v = readJson(a1, stdin) as { name?: string; isin?: string; note?: string };
+          if (!v?.name) throw new HubError('Потрібна назва: fin invest add \'{"name": "ОВДП UA4000…", "isin": "UA4000…"}\'', 1);
+          return createInvestment({ name: v.name, isin: v.isin ?? null, note: v.note ?? null });
+        }
+        case "update":
+          return orNotFound(await updateInvestment(need(a1, "id"), readJson(a2, stdin) as { name?: string; isin?: string | null; note?: string | null }), "Позицію");
+        case "delete":
+          await deleteInvestment(need(a1, "id"));
+          return { deleted: a1 };
+        case "link":
+          return linkInvestment(need(a1, "id позиції").trim() === "null" ? null : a1!, args.slice(3));
+        default:
+          return {
+            ...(await investSummary(month(action))),
+            positions: await listInvestments(),
+            transactions: await listTransactions({ invest: true }),
+          };
+      }
 
     case "refunds":
       if (action !== "link") throw new HubError("Використання: fin refunds link", 1);

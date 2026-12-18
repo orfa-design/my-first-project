@@ -226,6 +226,8 @@ export type FinTransaction = {
   tag: string | null;
   /** Переказ-інвестиція: in — вкладення, out — повернення вкладеного. */
   invest: "in" | "out" | null;
+  /** Інвестиційна позиція (облігація), до якої належить: купівля, купон чи погашення. */
+  investment_id: string | null;
 };
 
 export type FinTag = {

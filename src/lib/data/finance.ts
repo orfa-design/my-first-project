@@ -253,7 +253,7 @@ const txColumns = (sql: postgres.Sql) => sql`
   t.id, t.occurred_on, to_char(t.occurred_time, 'HH24:MI') as occurred_time, t.amount::int as amount, t.kind,
   t.account_id, a.name as account, t.description, t.mcc, t.category_id,
   case when p.id is null then c.name else p.name || ' / ' || c.name end as category,
-  t.from_partner, t.note, t.source, t.recurring_id, t.needs_review, t.refund_of, t.tag_id, g.name as tag, t.invest,
+  t.from_partner, t.note, t.source, t.recurring_id, t.needs_review, t.refund_of, t.tag_id, g.name as tag, t.invest, t.investment_id,
   coalesce((select sum(r.amount) from fin_transactions r where r.refund_of = t.id and r.kind = 'refund'), 0)::int as refunded`;
 
 const txFrom = (sql: postgres.Sql) => sql`
@@ -362,6 +362,15 @@ export async function createTransaction(input: FinTxInput, opts: { force?: boole
   // Купівля чи погашення облігацій з виписки — вкладення / повернення вкладеного, а не витрата чи дохід.
   const inv = input.invest === undefined ? guessInvest(input.description) : null;
   if (inv) Object.assign(row, { kind: "transfer", invest: inv });
+  // Код облігації (ISIN) в описі — до її позиції (нова — створюється, якщо це вкладення, погашення чи купон).
+  if (row.investment_id === undefined) {
+    const isin = isinOf(input.description);
+    if (isin) {
+      const coupon = /відсотк|купон/i.test(input.description);
+      const pos = await findInvestment(sql, isin, Boolean(row.invest) || coupon);
+      if (pos) row.investment_id = pos;
+    }
+  }
   if (!row.category_id && row.kind !== "transfer" && row.kind !== "ignored") {
     const rule = await matchRule(sql, input.description);
     if (rule) {
@@ -846,10 +855,84 @@ export function guessInvest(description: string): "in" | "out" | null {
   return null;
 }
 
-export type FinInvestSummary = {
-  /** Усього вкладено / повернулося, копійки. */
+const ISIN = /\bUA4\d{9}\b/;
+/** Код облігації (ISIN, «UA4000237416») з опису банку. */
+export function isinOf(description: string): string | null {
+  return ISIN.exec(description)?.[0] ?? null;
+}
+
+async function findInvestment(sql: postgres.Sql, isin: string, create: boolean): Promise<string | null> {
+  const [found] = await sql<{ id: string }[]>`select id from fin_investments where isin = ${isin}`;
+  if (found || !create) return found?.id ?? null;
+  const [made] = await sql<{ id: string }[]>`
+    insert into fin_investments (name, isin) values (${"ОВДП " + isin}, ${isin})
+    on conflict (isin) where isin is not null do update set name = fin_investments.name returning id`;
+  return made.id;
+}
+
+export type FinInvestment = {
+  id: string;
+  name: string;
+  isin: string | null;
+  note: string | null;
+  /** Копійки: вкладено, повернулося, купони. */
   invested: number;
   returned: number;
+  income: number;
+  /** Є погашення чи продаж — позиція закрита. */
+  closed: boolean;
+  first_date: string | null;
+  last_date: string | null;
+};
+
+/** Позиції з підсумками; відкриті — першими. */
+export async function listInvestments(): Promise<FinInvestment[]> {
+  const sql = db();
+  return sql<FinInvestment[]>`
+    select v.id, v.name, v.isin, v.note,
+      coalesce(sum(t.amount) filter (where t.invest = 'in'), 0)::int as invested,
+      coalesce(sum(t.amount) filter (where t.invest = 'out'), 0)::int as returned,
+      coalesce(sum(t.amount) filter (where t.kind = 'income'), 0)::int as income,
+      bool_or(t.invest = 'out') is true as closed,
+      min(t.occurred_on)::text as first_date, max(t.occurred_on)::text as last_date
+    from fin_investments v left join fin_transactions t on t.investment_id = v.id
+    group by v.id
+    order by (bool_or(t.invest = 'out') is true), min(t.occurred_on) desc nulls first, v.name`;
+}
+
+export async function createInvestment(input: { name: string; isin?: string | null; note?: string | null }): Promise<FinInvestment> {
+  const sql = db();
+  const [row] = await sql<{ id: string }[]>`
+    insert into fin_investments (name, isin, note) values (${input.name}, ${input.isin ?? null}, ${input.note ?? null}) returning id`;
+  return (await listInvestments()).find((v) => v.id === row.id)!;
+}
+
+export async function updateInvestment(id: string, patch: { name?: string; isin?: string | null; note?: string | null }): Promise<FinInvestment | null> {
+  const sql = db();
+  const row: Record<string, unknown> = {};
+  for (const k of ["name", "isin", "note"] as const) if (patch[k] !== undefined) row[k] = patch[k];
+  if (Object.keys(row).length) await sql`update fin_investments set ${sql(row)} where id = ${id}`;
+  return (await listInvestments()).find((v) => v.id === id) ?? null;
+}
+
+/** Видалити позицію; операції лишаються (вкладення — без позиції). */
+export async function deleteInvestment(id: string): Promise<void> {
+  await db()`delete from fin_investments where id = ${id}`;
+}
+
+/** Прив'язати операції (купівлю, купони, погашення) до позиції; null — відв'язати. */
+export async function linkInvestment(id: string | null, txIds: string[]): Promise<{ linked: number }> {
+  if (!txIds.length) return { linked: 0 };
+  const sql = db();
+  const rows = await sql`update fin_transactions set investment_id = ${id}, updated_at = now() where id in ${sql(txIds)} returning id`;
+  return { linked: rows.length };
+}
+
+export type FinInvestSummary = {
+  /** Зараз вкладено: незакриті позиції плюс вкладення без позиції (мінус повернення без позиції), копійки. */
+  current: number;
+  /** Чистий результат закритих позицій: повернулося + купони − вкладено. */
+  closed_profit: number;
   /** Купони й відсотки: усього і за місяць. */
   income: number;
   income_month: number;
@@ -860,13 +943,23 @@ export async function investSummary(month: string): Promise<FinInvestSummary> {
   const sql = db();
   const r = monthRange(month);
   const [row] = await sql<FinInvestSummary[]>`
+    with pos as (
+      select investment_id as id, bool_or(invest = 'out') is true as closed
+      from fin_transactions where investment_id is not null group by investment_id
+    )
     select
-      coalesce(sum(t.amount) filter (where t.invest = 'in'), 0)::int as invested,
-      coalesce(sum(t.amount) filter (where t.invest = 'out'), 0)::int as returned,
+      greatest(coalesce(sum(case
+        when t.invest = 'in' and (t.investment_id is null or not pos.closed) then t.amount
+        when t.invest = 'out' and t.investment_id is null then -t.amount
+        else 0 end), 0), 0)::int as current,
+      coalesce(sum(case when pos.closed then case
+        when t.invest = 'in' then -t.amount
+        when t.invest = 'out' or t.kind = 'income' then t.amount
+        else 0 end else 0 end), 0)::int as closed_profit,
       coalesce(sum(t.amount) filter (where t.kind = 'income' and ${isCoupon(sql)}), 0)::int as income,
       coalesce(sum(t.amount) filter (where t.kind = 'income' and ${isCoupon(sql)}
         and t.occurred_on >= ${r.start} and t.occurred_on < ${r.end}), 0)::int as income_month,
       count(*) filter (where t.invest is not null or (t.kind = 'income' and ${isCoupon(sql)}))::int as count
-    from ${txFrom(sql)}`;
+    from ${txFrom(sql)} left join pos on pos.id = t.investment_id`;
   return row;
 }
