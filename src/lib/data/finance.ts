@@ -378,9 +378,9 @@ export async function createTransaction(input: FinTxInput, opts: { force?: boole
 /**
  * Здогадка, за яку витрату повернення. Витрата завжди НЕ пізніша за повернення (той самий день — за часом).
  * «Скасування. X» / «Повернення коштів, X» — остання витрата в X за 14 днів, не менша за повернення.
- * «Від: …» (друзі за спільне) — витрата за 3 дні до повернення, яку ще не покрито повністю; першою —
- * та сама сума (купила для когось), далі — та, за яку вже скидалися іншими переказами того ж дня
- * (кілька друзів за один рахунок), далі — найближча до повернення.
+ * «Від: …» (друзі за спільне) — витрата за 3 дні до повернення (до 15 разів більша), яку ще не покрито
+ * повністю; першою — та сама сума (купила для когось), далі — найближча до повернення. Якщо за витрату хтось
+ * уже скинувся протягом останніх 3 годин (кілька друзів за один рахунок), межа «до 15 разів» для неї не діє.
  */
 async function guessRefundOf(sql: postgres.Sql, r: { date: string; time: string | null; amount: number; description: string; id?: string }) {
   const desc = r.description.toLowerCase();
@@ -397,16 +397,18 @@ async function guessRefundOf(sql: postgres.Sql, r: { date: string; time: string 
     return m ?? null;
   }
   if (!/^в[іi]д: /.test(desc)) return null;
-  // За цю витрату вже скидалися інші того ж або попереднього дня — кілька друзів за один рахунок.
+  // За цю витрату щойно (до 3 годин тому) вже скидався хтось інший — тоді вона може бути й більшою за 15 переказів.
+  const at = sql`(${r.date}::date + coalesce(${r.time}::time, '23:59'::time))`;
   const burst = sql`exists (select 1 from fin_transactions x where x.refund_of = t.id and x.kind = 'refund'
-    and x.id is distinct from ${r.id ?? null}::uuid and x.occurred_on between ${r.date}::date - 1 and ${r.date}::date)`;
+    and x.id is distinct from ${r.id ?? null}::uuid
+    and x.occurred_on + coalesce(x.occurred_time, '12:00'::time) between ${at} - interval '3 hours' and ${at})`;
   const [m] = await sql<{ id: string; category_id: string | null }[]>`
     select t.id, t.category_id from fin_transactions t
     where t.kind = 'expense' and t.occurred_on >= ${r.date}::date - 3 and ${notLater}
       and t.amount >= ${r.amount} and t.category_id is not null
-      and (t.amount <= ${r.amount * 6} or ${burst})
+      and (t.amount <= ${r.amount * 15} or ${burst})
       and coalesce((select sum(x.amount) from fin_transactions x where x.refund_of = t.id and x.id is distinct from ${r.id ?? null}::uuid), 0) + ${r.amount} <= t.amount
-    order by (t.amount = ${r.amount}) desc, ${burst} desc,
+    order by (t.amount = ${r.amount}) desc,
       t.occurred_on desc, t.occurred_time desc nulls last
     limit 1`;
   return m ?? null;
