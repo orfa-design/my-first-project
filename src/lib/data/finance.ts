@@ -8,9 +8,11 @@ import type {
   FinRecurringPatch,
   FinRuleInput,
   FinTxInput,
+  FinTagInput,
+  FinTagPatch,
   FinTxPatch,
 } from "../schemas";
-import type { FinAccount, FinCategory, FinKind, FinRecurring, FinRule, FinTransaction } from "../types";
+import type { FinAccount, FinCategory, FinKind, FinRecurring, FinRule, FinTag, FinTransaction } from "../types";
 
 // Фінанси (docs/FINANCE.md): операції, категорії у два рівні, правила, регулярні платежі, огляд місяця.
 // Усі суми — у копійках.
@@ -251,14 +253,15 @@ const txColumns = (sql: postgres.Sql) => sql`
   t.id, t.occurred_on, to_char(t.occurred_time, 'HH24:MI') as occurred_time, t.amount::int as amount, t.kind,
   t.account_id, a.name as account, t.description, t.mcc, t.category_id,
   case when p.id is null then c.name else p.name || ' / ' || c.name end as category,
-  t.from_partner, t.note, t.source, t.recurring_id, t.needs_review, t.refund_of,
+  t.from_partner, t.note, t.source, t.recurring_id, t.needs_review, t.refund_of, t.tag_id, g.name as tag,
   coalesce((select sum(r.amount) from fin_transactions r where r.refund_of = t.id and r.kind = 'refund'), 0)::int as refunded`;
 
 const txFrom = (sql: postgres.Sql) => sql`
   fin_transactions t
   left join fin_accounts a on a.id = t.account_id
   left join fin_categories c on c.id = t.category_id
-  left join fin_categories p on p.id = c.parent_id`;
+  left join fin_categories p on p.id = c.parent_id
+  left join fin_tags g on g.id = t.tag_id`;
 
 export type TxFilter = {
   month?: string;
@@ -270,6 +273,7 @@ export type TxFilter = {
   kind?: FinKind;
   q?: string;
   needsReview?: boolean;
+  tagId?: string;
   limit?: number;
 };
 
@@ -285,6 +289,7 @@ export async function listTransactions(f: TxFilter = {}): Promise<FinTransaction
       ${f.uncategorized ? sql`and t.category_id is null and t.kind in ('expense', 'income')` : sql``}
       ${f.kind ? sql`and t.kind = ${f.kind}` : sql``}
       ${f.needsReview ? sql`and t.needs_review` : sql``}
+      ${f.tagId ? sql`and t.tag_id = ${f.tagId}` : sql``}
       ${f.q ? sql`and (t.description ilike ${"%" + f.q + "%"} or t.note ilike ${"%" + f.q + "%"})` : sql``}
     order by t.occurred_on desc, t.occurred_time desc nulls last, t.created_at desc
     limit ${f.limit ?? 500}`;
@@ -313,8 +318,9 @@ export async function findDuplicateTransactions(input: { date: string; amount: n
 
 /** Поля операції для бази: назви категорії й рахунку → id, дата → occurred_on. */
 async function txRow(sql: postgres.Sql, input: FinTxPatch & { external_id?: string | null }) {
-  const { date, time, account, category, ...rest } = input;
+  const { date, time, account, category, tag, ...rest } = input;
   const row: Record<string, unknown> = { ...rest };
+  if (tag !== undefined) row.tag_id = tag ? (await resolveTag(tag)).id : null;
   if (date !== undefined) row.occurred_on = date;
   if (time !== undefined) row.occurred_time = time;
   const acc = await accountId(sql, account);
@@ -324,6 +330,11 @@ async function txRow(sql: postgres.Sql, input: FinTxPatch & { external_id?: stri
   if (input.refund_of && category === undefined) {
     const [orig] = await sql<{ category_id: string | null }[]>`select category_id from fin_transactions where id = ${input.refund_of}`;
     if (orig) row.category_id = orig.category_id;
+  }
+  // …і її мітку (повернення Дани за квиток — у бюджеті тієї самої поїздки).
+  if (input.refund_of && tag === undefined) {
+    const [orig] = await sql<{ tag_id: string | null }[]>`select tag_id from fin_transactions where id = ${input.refund_of}`;
+    if (orig?.tag_id) row.tag_id = orig.tag_id;
   }
   return row;
 }
@@ -444,6 +455,8 @@ export async function updateTransaction(id: string, patch: FinTxPatch): Promise<
   const sql = db();
   const row = await txRow(sql, patch);
   if (Object.keys(row).length) await sql`update fin_transactions set ${sql(row)}, updated_at = now() where id = ${id}`;
+  // Мітка витрати переходить і на прив'язані до неї повернення.
+  if ("tag_id" in row) await sql`update fin_transactions set tag_id = ${row.tag_id as string | null} where refund_of = ${id}`;
   return getTransaction(id);
 }
 
@@ -683,4 +696,109 @@ export async function getMonthSummary(month: string, today: string): Promise<Fin
     uncategorized: counts.uncategorized,
     needs_review: counts.needs_review,
   };
+}
+
+// ───────────── Мітки (поїздка, ремонт, свято): одна на операцію, поверх категорій
+
+const tagColumns = (sql: postgres.Sql) => sql`
+  g.id, g.name, g.start_date::text as start_date, g.end_date::text as end_date,
+  coalesce(sum(case t.kind when 'expense' then t.amount when 'refund' then -t.amount else 0 end), 0)::int as spent,
+  count(t.id)::int as count,
+  min(t.occurred_on)::text as first_date, max(t.occurred_on)::text as last_date`;
+
+export async function listTags(): Promise<FinTag[]> {
+  const sql = db();
+  return sql<FinTag[]>`
+    select ${tagColumns(sql)} from fin_tags g left join fin_transactions t on t.tag_id = g.id
+    group by g.id order by coalesce(g.start_date, max(t.occurred_on), g.created_at::date) desc nulls last, g.name`;
+}
+
+export async function getTag(id: string): Promise<FinTag | null> {
+  const sql = db();
+  const [row] = await sql<FinTag[]>`
+    select ${tagColumns(sql)} from fin_tags g left join fin_transactions t on t.tag_id = g.id
+    where g.id = ${id} group by g.id`;
+  return row ?? null;
+}
+
+/** Мітка за id або назвою (без регістру); немає — створюється. */
+export async function resolveTag(ref: string): Promise<{ id: string; name: string }> {
+  const sql = db();
+  const name = ref.trim();
+  const [found] = await sql<{ id: string; name: string }[]>`
+    select id, name from fin_tags where id::text = ${name} or lower(name) = lower(${name}) limit 1`;
+  if (found) return found;
+  const [created] = await sql<{ id: string; name: string }[]>`
+    insert into fin_tags (name) values (${name})
+    on conflict (lower(name)) do update set name = fin_tags.name returning id, name`;
+  return created;
+}
+
+export async function createTag(input: FinTagInput): Promise<FinTag> {
+  const sql = db();
+  const tag = await resolveTag(input.name);
+  if (input.start_date !== undefined || input.end_date !== undefined) {
+    await sql`update fin_tags set start_date = ${input.start_date ?? null}, end_date = ${input.end_date ?? null} where id = ${tag.id}`;
+  }
+  return (await getTag(tag.id))!;
+}
+
+/** Змінити назву чи дати. Назва іншої мітки — мітки зливаються (операції переходять). */
+export async function updateTag(id: string, patch: FinTagPatch): Promise<FinTag | null> {
+  const sql = db();
+  let target = id;
+  if (patch.name) {
+    const [other] = await sql<{ id: string }[]>`select id from fin_tags where lower(name) = lower(${patch.name}) and id <> ${id}`;
+    if (other) {
+      await sql`update fin_transactions set tag_id = ${other.id} where tag_id = ${id}`;
+      await sql`delete from fin_tags where id = ${id}`;
+      target = other.id;
+    } else {
+      await sql`update fin_tags set name = ${patch.name} where id = ${id}`;
+    }
+  }
+  if (patch.start_date !== undefined) await sql`update fin_tags set start_date = ${patch.start_date} where id = ${target}`;
+  if (patch.end_date !== undefined) await sql`update fin_tags set end_date = ${patch.end_date} where id = ${target}`;
+  return getTag(target);
+}
+
+/** Видалити мітку; операції лишаються, лише без мітки. */
+export async function deleteTag(id: string): Promise<void> {
+  await db()`delete from fin_tags where id = ${id}`;
+}
+
+/** Витрати й повернення за дні мітки, ще без жодної мітки, — ті, що пропонуємо позначити. */
+export async function tagCandidates(id: string): Promise<FinTransaction[]> {
+  const sql = db();
+  const [tag] = await sql<{ start_date: string | null; end_date: string | null }[]>`
+    select start_date::text as start_date, end_date::text as end_date from fin_tags where id = ${id}`;
+  if (!tag?.start_date) return [];
+  return sql<FinTransaction[]>`
+    select ${txColumns(sql)} from ${txFrom(sql)}
+    where t.tag_id is null and t.kind in ('expense', 'refund')
+      and t.occurred_on between ${tag.start_date} and ${tag.end_date ?? tag.start_date}
+    order by t.occurred_on desc, t.occurred_time desc nulls last`;
+}
+
+/** Позначити міткою: перелічені операції або (без ids) усі кандидати за її дні. */
+export async function tagTransactions(id: string, ids?: string[]): Promise<{ tagged: number }> {
+  const sql = db();
+  const list = ids ?? (await tagCandidates(id)).map((t) => t.id);
+  if (!list.length) return { tagged: 0 };
+  const rows = await sql`
+    update fin_transactions set tag_id = ${id}, updated_at = now()
+    where id in ${sql(list)} or (refund_of in ${sql(list)} and tag_id is null) returning id`;
+  return { tagged: rows.length };
+}
+
+/** Мітка по категоріях: скільки на що (повернення віднімаються). */
+export async function tagBreakdown(id: string): Promise<{ category: string; total: number }[]> {
+  const sql = db();
+  return sql<{ category: string; total: number }[]>`
+    select coalesce(case when p.id is null then c.name else p.name || ' / ' || c.name end, 'Нерозібране') as category,
+      sum(case t.kind when 'expense' then t.amount when 'refund' then -t.amount else 0 end)::int as total
+    from ${txFrom(sql)}
+    where t.tag_id = ${id} and t.kind in ('expense', 'refund')
+    group by 1 having sum(case t.kind when 'expense' then t.amount else -t.amount end) <> 0
+    order by 2 desc`;
 }

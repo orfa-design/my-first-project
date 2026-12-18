@@ -3,20 +3,24 @@ import {
   categorize,
   createCategory,
   createRecurring,
+  createTag,
   createTransaction,
   deleteCategory,
   deleteRecurring,
   deleteRule,
+  deleteTag,
   deleteTransaction,
   FinRefError,
   findDuplicateTransactions,
   getMonthSummary,
   getRecurring,
+  getTag,
   getTransaction,
   listAccounts,
   listCategories,
   listRecurring,
   listRules,
+  listTags,
   listTransactions,
   markRecurringPaid,
   mergeCategory,
@@ -25,13 +29,17 @@ import {
   resolveCategory,
   saveRule,
   suggestRefundLinks,
+  tagBreakdown,
+  tagCandidates,
+  tagTransactions,
   updateRecurring,
+  updateTag,
   updateTransaction,
 } from "./data/finance";
 import { todayKyiv } from "./dates";
 import { monoAccounts, monoConnect, monoSetWebhook, monoSync } from "./mono";
 import { flag, HubError, need, orNotFound, readJson, validate } from "./hub";
-import { FIN_KINDS, finCategoryInput, finRecurringInput, finRecurringPatch, finRuleInput, finTxInput, finTxPatch } from "./schemas";
+import { FIN_KINDS, finCategoryInput, finRecurringInput, finRecurringPatch, finRuleInput, finTagInput, finTagPatch, finTxInput, finTxPatch } from "./schemas";
 import type { FinKind } from "./types";
 
 // Команди фінансів: npm run hub -- fin <команда>. Суми у відповідях — у гривнях.
@@ -43,7 +51,7 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
   accounts                                Рахунки (Mono Чорна, Mono Біла, ПриватБанк, Готівка…)
 
   tx list [--month РРРР-ММ] [--category <категорія>] [--kind ${FIN_KINDS.join("|")}]
-          [--q "<текст>"] [--uncategorized] [--review] [--limit N]
+          [--q "<текст>"] [--tag "<мітка>"] [--uncategorized] [--review] [--limit N]
   tx add '<json>' [--force]               Поля: date, time ("19:30"), amount (гривні), kind (${FIN_KINDS.join("|")}),
                                           account (назва рахунку), description (як у банку), category («Група / Під»
                                           або назва; без неї — правила, інакше «Нерозібране»), from_partner (дохід від
@@ -55,6 +63,7 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
                                           Виписка Привату (.xlsx): python3 -I scripts/privat-xlsx.py файл.xlsx
   tx get <id> | tx update <id> '<json>' | tx delete <id>
                                           Повернення за конкретну витрату: '{"refund_of": "<id витрати>"}' — бере її категорію
+                                          Мітка: '{"tag": "✈️ Мадейра"}' (нова назва — створиться), '{"tag": null}' — зняти
   refunds link                            Прив'язати ще не прив'язані повернення до витрат (здогадка, позначає «перевірити»)
   categorize <id> <категорія> [--rule "<шаблон>"]   Поставити категорію; --rule — запам'ятати для схожих описів
 
@@ -64,6 +73,15 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
   category move <id> "<група>" | null     Перенести в іншу групу або зробити групою
   category merge <id> <id куди>
   category delete <id>                    Операції стають «Нерозібраними»
+
+  Мітки — поверх категорій зшивають витрати однієї поїздки чи проєкту; одна мітка на операцію.
+  tag list                                Усі мітки: дати, скільки витрачено (повернення віднімаються), операцій
+  tag show <id|назва>                     Мітка, розбивка за категоріями, операції і кандидати за її дні
+  tag add '{"name": "✈️ Мадейра", "start_date": "2027-03-03", "end_date": "2027-03-10"}'   Дати — за бажанням
+  tag update <id|назва> '<json>'          Назва іншої мітки — мітки зливаються
+  tag delete <id|назва>                   Операції лишаються, без мітки
+  tag mark <id|назва> [<id операції>…]    Позначити операції; без id — усі витрати й повернення за дні мітки,
+                                          у яких ще немає мітки
 
   rule list
   rule add '{"pattern": "сільпо", "category": "Їжа / Продукти"}'   Опис містить pattern → категорія
@@ -143,6 +161,7 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
             q: flag(flags, "q"),
             uncategorized: Boolean(flags.uncategorized),
             needsReview: Boolean(flags.review),
+            tagId: flag(flags, "tag") ? (await resolveTagStrict(flag(flags, "tag")!)) : undefined,
             limit: flag(flags, "limit") ? Number(flag(flags, "limit")) : undefined,
           });
         }
@@ -225,6 +244,37 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
       }
       break;
 
+    case "tag":
+      switch (action) {
+        case "list":
+          return listTags();
+        case "show": {
+          const id = await resolveTagStrict(need(a1, "id або назву"));
+          const [tag, by_category, transactions, candidates] = await Promise.all([
+            getTag(id),
+            tagBreakdown(id),
+            listTransactions({ tagId: id }),
+            tagCandidates(id),
+          ]);
+          return { ...tag, by_category, transactions, candidates };
+        }
+        case "add":
+          return createTag(validate(finTagInput, readJson(a1, stdin)));
+        case "update":
+          return orNotFound(await updateTag(await resolveTagStrict(need(a1, "id або назву")), validate(finTagPatch, readJson(a2, stdin))), "Мітку");
+        case "delete": {
+          const id = await resolveTagStrict(need(a1, "id або назву"));
+          await deleteTag(id);
+          return { deleted: id };
+        }
+        case "mark": {
+          const id = await resolveTagStrict(need(a1, "id або назву"));
+          const ids = args.slice(3);
+          return tagTransactions(id, ids.length ? ids : undefined);
+        }
+      }
+      break;
+
     case "refunds":
       if (action !== "link") throw new HubError("Використання: fin refunds link", 1);
       return suggestRefundLinks();
@@ -280,4 +330,11 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
   }
 
   throw new HubError(`Невідома команда: fin ${args.join(" ")}\n\n${HELP}`);
+}
+
+/** Наявна мітка за id чи назвою; немає — помилка (створює лише tag add). */
+async function resolveTagStrict(ref: string): Promise<string> {
+  const found = (await listTags()).find((t) => t.id === ref || t.name.toLowerCase() === ref.trim().toLowerCase());
+  if (!found) throw new HubError(`Мітку «${ref}» не знайдено. Створити: fin tag add '{"name": "${ref}"}'`, 3);
+  return found.id;
 }

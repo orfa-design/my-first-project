@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { uah, uahInput } from "@/lib/money";
 import type { FinCategory, FinTransaction } from "@/lib/types";
 import { deleteTxAction, findRefundTargetsAction, updateTxAction } from "./actions";
@@ -94,8 +94,15 @@ function amountView(t: FinTransaction) {
 
 /** Категорії для форм редагування — один раз на сторінку, а не в кожному рядку. */
 const Categories = createContext<FinCategory[]>([]);
-export function TxCategories({ categories, children }: { categories: FinCategory[]; children: ReactNode }) {
-  return <Categories.Provider value={categories}>{children}</Categories.Provider>;
+/** Назви міток — підказки для поля «Мітка». */
+const Tags = createContext<string[]>([]);
+
+export function TxCategories({ categories, tags = [], children }: { categories: FinCategory[]; tags?: string[]; children: ReactNode }) {
+  return (
+    <Categories.Provider value={categories}>
+      <Tags.Provider value={tags}>{children}</Tags.Provider>
+    </Categories.Provider>
+  );
 }
 
 /** Рядок операції. Форма редагування з'являється лише відкритою — так сторінка з сотнями операцій лишається легкою. */
@@ -121,6 +128,7 @@ function TxRow({ tx, pattern }: { tx: FinTransaction; pattern: string }) {
             <small>
               {needsCategory && <span className="fn-tag">Нерозібране · </span>}
               {tx.needs_review && <span className="fn-flag">перевірити · </span>}
+              {tx.tag && <span className="fn-label">{tx.tag} · </span>}
               {sub.join(" · ")}
             </small>
           </span>
@@ -139,6 +147,7 @@ function TxEdit({ tx, pattern, needsCategory, onCancel }: {
   onCancel: () => void;
 }) {
   const categories = useContext(Categories);
+  const tags = useContext(Tags);
   return (
         <div className="fn-edit">
           <ActionForm action={updateTxAction.bind(null, tx.id)}>
@@ -174,6 +183,7 @@ function TxEdit({ tx, pattern, needsCategory, onCancel }: {
               Нотатка
               <input name="note" defaultValue={tx.note ?? ""} />
             </label>
+            <TagField value={tx.tag} tags={tags} />
             <label className="check">
               <input type="checkbox" name="from_partner" defaultChecked={tx.from_partner} /> Дохід від чоловіка
             </label>
@@ -260,5 +270,21 @@ function RefundPicker({ tx }: { tx: FinTransaction }) {
         {q ? "Шукаю за рік до повернення." : "Показано витрати за 4 місяці до повернення, найновіші вгорі."}
       </small>
     </div>
+  );
+}
+
+/** Поле «Мітка»: вибрати наявну зі списку або вписати нову (створиться). Порожнє — без мітки. */
+export function TagField({ value, tags }: { value?: string | null; tags: string[] }) {
+  const id = useId();
+  return (
+    <label>
+      Мітка
+      <input name="tag" list={id} defaultValue={value ?? ""} placeholder="Напр. ✈️ Мадейра — за бажанням" autoComplete="off" />
+      <datalist id={id}>
+        {tags.map((t) => (
+          <option key={t} value={t} />
+        ))}
+      </datalist>
+    </label>
   );
 }
