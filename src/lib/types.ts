@@ -221,6 +221,21 @@ export type FinTransaction = {
   refund_of: string | null;
   /** Витрата: скільки за неї вже повернули (сума прив'язаних повернень). */
   refunded: number;
+  /** Мітка (поїздка, ремонт…), одна на операцію. */
+  tag_id: string | null;
+  tag: string | null;
+};
+
+export type FinTag = {
+  id: string;
+  name: string;
+  start_date: string | null;
+  end_date: string | null;
+  /** Витрати мінус повернення, копійки. */
+  spent: number;
+  count: number;
+  first_date: string | null;
+  last_date: string | null;
 };
 
 export type FinRule = { id: string; pattern: string; category_id: string | null; category: string | null; kind: FinKind | null };

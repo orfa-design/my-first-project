@@ -2,14 +2,17 @@
 
 import { refresh } from "next/cache";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import {
   applyRules,
   createCategory,
   createRecurring,
+  createTag,
   createTransaction,
   deleteCategory,
   deleteRecurring,
+  deleteTag,
   deleteTransaction,
   FinRefError,
   markRecurringPaid,
@@ -17,11 +20,13 @@ import {
   refundTargets,
   renameCategory,
   saveRule,
+  tagTransactions,
   updateRecurring,
+  updateTag,
   updateTransaction,
 } from "@/lib/data/finance";
 import type { FormState } from "@/lib/form";
-import { finCategoryInput, finRecurringInput, finTxInput, finTxPatch, firstIssue } from "@/lib/schemas";
+import { finCategoryInput, finRecurringInput, finTagInput, finTagPatch, finTxInput, finTxPatch, firstIssue } from "@/lib/schemas";
 
 const str = (formData: FormData, key: string) => {
   const v = formData.get(key);
@@ -60,6 +65,7 @@ export async function addTxAction(_prev: FormState, formData: FormData): Promise
     category: str(formData, "category"),
     from_partner: formData.get("from_partner") === "on",
     note: str(formData, "note"),
+    tag: str(formData, "tag"),
     source: "site",
   });
   if (!parsed.success) return { error: firstIssue(parsed.error) };
@@ -84,6 +90,8 @@ export async function updateTxAction(id: string, _prev: FormState, formData: For
     category: relinked && refundOf && categoryKept ? undefined : str(formData, "category"),
     from_partner: formData.get("from_partner") === "on",
     note: str(formData, "note"),
+    // Нову прив'язку без своєї мітки — мітку бере з витрати.
+    ...(formData.has("tag") && !(relinked && refundOf && !str(formData, "tag")) ? { tag: str(formData, "tag") } : {}),
     needs_review: false,
     ...(linkField ? { refund_of: refundOf } : {}),
   });
@@ -180,4 +188,41 @@ export async function deleteCategoryAction(id: string, _prev: FormState): Promis
 export async function findRefundTargetsAction(refundId: string, q: string, atLeast: boolean) {
   await requireSession();
   return refundTargets(refundId, { q: q.slice(0, 80), atLeast });
+}
+
+// Мітки.
+
+function tagFields(formData: FormData) {
+  return { name: str(formData, "name"), start_date: str(formData, "start_date"), end_date: str(formData, "end_date") };
+}
+
+export async function addTagAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const parsed = finTagInput.safeParse(tagFields(formData));
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return guarded(async () => {
+    await createTag(parsed.data);
+  });
+}
+
+export async function editTagAction(id: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const parsed = finTagPatch.safeParse(tagFields(formData));
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return guarded(async () => {
+    await updateTag(id, parsed.data);
+  });
+}
+
+export async function deleteTagAction(id: string): Promise<void> {
+  await requireSession();
+  await deleteTag(id);
+  redirect("/finance/tags");
+}
+
+/** Позначити міткою всі витрати за її дні, що ще без мітки. */
+export async function markTagAction(id: string): Promise<void> {
+  await requireSession();
+  await tagTransactions(id);
+  refresh();
 }

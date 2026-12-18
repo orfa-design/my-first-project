@@ -6,7 +6,7 @@ import { listAccounts, listCategories, listTransactions, shiftMonth } from "@/li
 import { todayKyiv } from "@/lib/dates";
 import { FIN_KINDS } from "@/lib/schemas";
 import type { FinKind } from "@/lib/types";
-import { rulePatterns, TxDays } from "../tx-list";
+import { rulePatterns, tagNames, TxDays } from "../tx-list";
 import { GroupBrowser, TxCategories } from "../tx-row";
 import { AddTx, KIND_LABELS, Shell } from "../ui";
 
@@ -104,7 +104,7 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
       )}
 
       {showGroup && group ? (
-        <TxCategories categories={categories}>
+        <TxCategories categories={categories} tags={await tagNames()}>
           <GroupBrowser
             txs={txs}
             patterns={rulePatterns(txs)}

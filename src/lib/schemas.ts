@@ -292,6 +292,8 @@ const finTxFields = z.object({
   needs_review: z.boolean(),
   /** Повернення: id витрати, за яку повернули. */
   refund_of: optionalId,
+  /** Мітка (назва або id); нової назви — створиться. null — зняти. */
+  tag: optionalText,
 });
 
 export const finTxInput = finTxFields.extend({
@@ -311,6 +313,25 @@ export const finCategoryInput = z.object({
   kind: z.enum(["expense", "income"]).default("expense"),
 });
 export type FinCategoryInput = z.infer<typeof finCategoryInput>;
+
+const optionalDate = z
+  .string()
+  .trim()
+  .transform((v) => (v === "" ? null : v))
+  .pipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Дата має бути у форматі РРРР-ММ-ДД").nullable())
+  .nullish();
+
+const finTagFields = z.object({
+  name: z.string().trim().min(1, "Вкажіть назву").max(60),
+  /** Дні поїздки чи проєкту — за бажанням. */
+  start_date: optionalDate,
+  end_date: optionalDate,
+});
+const datesInOrder = (t: { start_date?: string | null; end_date?: string | null }) => !t.end_date || !t.start_date || t.end_date >= t.start_date;
+export const finTagInput = finTagFields.refine(datesInOrder, "Кінець раніше за початок");
+export const finTagPatch = finTagFields.partial().refine(datesInOrder, "Кінець раніше за початок");
+export type FinTagInput = z.infer<typeof finTagInput>;
+export type FinTagPatch = z.infer<typeof finTagPatch>;
 
 export const finRuleInput = z.object({
   pattern: z.string().trim().min(2, "Шаблон — хоча б 2 символи").transform((v) => v.toLowerCase()),

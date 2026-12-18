@@ -156,3 +156,7 @@
 .fn-pick-list li.fn-hint { padding: 10px 12px; margin: 0; }
 .fn-pick-list button { display: block; width: 100%; text-align: left; padding: 10px 12px; background: none; border: 0; color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
 .fn-pick-list button:active { background: rgba(255,255,255,.06); }
+.fn-label { color: #c59bff; }
+.fn-tagcats li { padding: 8px 0; }
+.fn-tagcats div { display: flex; justify-content: space-between; font-size: 14px; }
+.fn-tagcats i { display: block; height: 4px; border-radius: 2px; background: var(--lime); margin-top: 6px; }

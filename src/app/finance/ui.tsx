@@ -5,6 +5,8 @@ import { addTxAction } from "./actions";
 import { ActionForm } from "./action-form";
 import { CategorySelect, KindPicker } from "./fields";
 import { finText, finTitle } from "./fonts";
+import { TagField } from "./tx-row";
+import { listTags } from "@/lib/data/finance";
 import "./finance.css";
 
 export { CategorySelect, KIND_LABELS, KindPicker } from "./fields";
@@ -15,6 +17,7 @@ const TABS = [
   { href: "/finance", label: "Огляд" },
   { href: "/finance/transactions", label: "Операції" },
   { href: "/finance/recurring", label: "Платежі" },
+  { href: "/finance/tags", label: "Мітки" },
   { href: "/finance/categories", label: "Категорії" },
 ];
 
@@ -65,7 +68,10 @@ function Tabs({ current, month }: { current: string; month?: string }) {
 }
 
 /** Кнопка «+» і аркуш «Нова операція» (готівка чи будь-що вручну). */
-export function AddTx({ categories, accounts, today }: { categories: FinCategory[]; accounts: FinAccount[]; today: string }) {
+export async function AddTx({ categories, accounts, today }: { categories: FinCategory[]; accounts: FinAccount[]; today: string }) {
+  const tags = await listTags();
+  // Під час поїздки (сьогодні — у днях мітки) нова операція одразу отримує її мітку.
+  const active = tags.find((t) => t.start_date && t.start_date <= today && today <= (t.end_date ?? t.start_date));
   return (
     <details className="fn-add">
       <summary aria-label="Додати операцію"><span>+</span></summary>
@@ -107,6 +113,7 @@ export function AddTx({ categories, accounts, today }: { categories: FinCategory
               Нотатка
               <input name="note" />
             </label>
+            <TagField value={active?.name} tags={tags.map((t) => t.name)} />
             <div className="fn-actions">
               <button className="fn-btn">Додати</button>
             </div>
