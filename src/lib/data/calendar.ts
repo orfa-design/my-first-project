@@ -1,7 +1,7 @@
 import type postgres from "postgres";
 import { db } from "../db";
 import type { CalEventInput, CalEventPatch, CalSomedayInput, CalSomedayPatch } from "../schemas";
-import type { CalCycle, CalEvent, CalSomeday, CalTag, CalTodo } from "../types";
+import type { CalCycle, CalEvent, CalSomeday, CalTag } from "../types";
 
 // Особистий календар: події, зображення до них, справи.
 
@@ -121,44 +121,6 @@ export async function removePoster(eventId: string): Promise<void> {
 export async function getPoster(eventId: string): Promise<{ mime: string; data: Buffer } | null> {
   const [row] = await db()<{ mime: string; data: Buffer }[]>`select mime, data from cal_posters where event_id = ${eventId}`;
   return row ?? null;
-}
-
-/** Справи: невиконані й виконані сьогодні (за Києвом) — ті лишаються закресленими до кінця дня. */
-export async function listTodos(today: string): Promise<CalTodo[]> {
-  return db()<CalTodo[]>`
-    select * from cal_todos
-    where done_at is null or (done_at at time zone 'Europe/Kyiv')::date = ${today}::date
-    order by (done_at is not null), created_at`;
-}
-
-/** Нова справа. Та сама справа, надіслана повторно за кілька секунд (подвійне натискання), не дублюється. */
-export async function addTodo(title: string): Promise<CalTodo> {
-  // Блокування на час транзакції: два одночасні запити з тим самим текстом ідуть по черзі.
-  return db().begin(async (tx) => {
-    await tx`select pg_advisory_xact_lock(hashtext(${"cal_todo:" + title}))`;
-    const [recent] = await tx<CalTodo[]>`
-      select * from cal_todos
-      where title = ${title} and done_at is null and created_at > now() - interval '10 seconds'
-      order by created_at desc limit 1`;
-    if (recent) return recent;
-    const [row] = await tx<CalTodo[]>`insert into cal_todos (title) values (${title}) returning *`;
-    return row;
-  });
-}
-
-export async function setTodoDone(id: string, done: boolean): Promise<CalTodo | null> {
-  const [row] = await db()<CalTodo[]>`
-    update cal_todos set done_at = ${done ? db()`now()` : null} where id = ${id} returning *`;
-  return row ?? null;
-}
-
-export async function updateTodo(id: string, title: string): Promise<CalTodo | null> {
-  const [row] = await db()<CalTodo[]>`update cal_todos set title = ${title} where id = ${id} returning *`;
-  return row ?? null;
-}
-
-export async function deleteTodo(id: string): Promise<void> {
-  await db()`delete from cal_todos where id = ${id}`;
 }
 
 // «Колись»: задуми без дати.

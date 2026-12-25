@@ -245,6 +245,18 @@ export type CalSomedayInput = z.infer<typeof calSomedayInput>;
 export type CalSomedayPatch = z.infer<typeof calSomedayPatch>;
 export const calTodoInput = z.object({ title: z.string().trim().min(1, "Що треба зробити?") });
 
+// Списки (to-do).
+const listText = z.string().trim().min(1, "Порожній пункт");
+const listTitle = z.string().trim().min(1, "Вкажіть назву списку");
+export const calListInput = z.object({
+  title: listTitle,
+  event_id: z.string().uuid("event_id — це id події з cal list").nullish(),
+  items: z.array(listText).optional(),
+  groups: z.array(z.object({ title: z.string().trim().min(1, "Вкажіть назву групи"), items: z.array(listText).optional() })).optional(),
+});
+export const calListPatch = z.object({ title: listTitle, event_id: z.string().uuid("event_id — це id події з cal list").nullable() }).partial();
+export const calListAdd = z.object({ items: z.array(listText).min(1, "Немає пунктів"), group: optionalText });
+
 export type CalEventInput = z.infer<typeof calEventInput>;
 export type CalEventPatch = z.infer<typeof calEventPatch>;
 

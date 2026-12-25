@@ -6,23 +6,19 @@ import {
   addSomeday,
   deleteSomeday,
   updateSomeday,
-  addTodo,
   createEvent,
   deleteCycle,
   endCycle,
   startCycle,
   updateEvent,
-  updateTodo,
   deleteEvent,
-  deleteTodo,
   removePoster,
   setPoster,
-  setTodoDone,
   skipOccurrence,
   unskipOccurrence,
 } from "@/lib/data/calendar";
 import type { FormState } from "@/lib/form";
-import { calEventInput, calSomedayInput, calTodoInput, firstIssue } from "@/lib/schemas";
+import { calEventInput, calSomedayInput, firstIssue } from "@/lib/schemas";
 import { posterFromFile } from "./poster-file";
 
 const str = (formData: FormData, key: string) => {
@@ -34,7 +30,16 @@ const str = (formData: FormData, key: string) => {
 export async function saveEventAction(id: string | null, _prev: FormState, formData: FormData): Promise<FormState> {
   await requireSession();
   // «Дату призначу пізніше»: запис іде в «Колись» (або там і лишається), подія не створюється.
-  if (!id && formData.get("later") === "on") return saveSomeday(str(formData, "someday_id") || null, _prev, formData);
+  if (formData.get("later") === "on") {
+    if (!id) return saveSomeday(str(formData, "someday_id") || null, _prev, formData);
+    // Наявна подія без дати: стає записом «Колись», з календаря зникає.
+    const result = await saveSomeday(null, _prev, formData);
+    if (!result.error) {
+      await deleteEvent(id);
+      refresh();
+    }
+    return result;
+  }
   const repeats = formData.get("repeats") === "on";
   const multiday = !repeats && formData.get("multiday") === "on";
   const hm = (h: string, m: string) => (str(formData, h) ? `${str(formData, h)}:${str(formData, m) || "00"}` : "");
@@ -114,34 +119,6 @@ export async function setPosterAction(id: string, _prev: FormState, formData: Fo
 export async function removePosterAction(id: string): Promise<void> {
   await requireSession();
   await removePoster(id);
-  refresh();
-}
-
-export async function addTodoAction(formData: FormData): Promise<void> {
-  await requireSession();
-  const parsed = calTodoInput.safeParse({ title: str(formData, "title") });
-  if (!parsed.success) return;
-  await addTodo(parsed.data.title);
-  refresh();
-}
-
-export async function toggleTodoAction(id: string, done: boolean): Promise<void> {
-  await requireSession();
-  await setTodoDone(id, done);
-  refresh();
-}
-
-export async function updateTodoAction(id: string, formData: FormData): Promise<void> {
-  await requireSession();
-  const parsed = calTodoInput.safeParse({ title: str(formData, "title") });
-  if (!parsed.success) return;
-  await updateTodo(id, parsed.data.title);
-  refresh();
-}
-
-export async function deleteTodoAction(id: string): Promise<void> {
-  await requireSession();
-  await deleteTodo(id);
   refresh();
 }
 

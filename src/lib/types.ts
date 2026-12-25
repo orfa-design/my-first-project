@@ -177,7 +177,26 @@ export type CalSomeday = {
   note: string | null;
   created_at: Date;
 };
-export type CalTodo = { id: string; title: string; done_at: Date | null; created_at: Date };
+export type CalListItem = {
+  id: string;
+  list_id: string;
+  group_id: string | null;
+  title: string;
+  done_at: Date | null;
+  /** День виконання за Києвом (РРРР-ММ-ДД). */
+  done_on: string | null;
+  created_at: Date;
+};
+export type CalListGroup = { id: string; list_id: string; title: string; created_at: Date };
+export type CalList = {
+  id: string;
+  title: string;
+  daily: boolean;
+  event_id: string | null;
+  created_at: Date;
+  groups: CalListGroup[];
+  items: CalListItem[];
+};
 
 /** Цикл: початок і кінець (null — ще триває). */
 export type CalCycle = { id: string; start_date: string; end_date: string | null; note: string | null; created_at: Date };
