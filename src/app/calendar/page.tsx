@@ -16,9 +16,10 @@ import {
   type Occurrence,
 } from "@/lib/calendar";
 import { daysBetween } from "@/lib/dates";
-import { listCycles, listEvents, listSomeday, listTags, listTodos } from "@/lib/data/calendar";
+import { listCycles, listEvents, listSomeday, listTags } from "@/lib/data/calendar";
+import { listLists } from "@/lib/data/lists";
 import { todayKyiv } from "@/lib/dates";
-import type { CalCycle, CalTag, CalTodo } from "@/lib/types";
+import type { CalCycle, CalTag } from "@/lib/types";
 import {
   deleteCycleAction,
   deleteEventAction,
@@ -30,8 +31,7 @@ import {
 import { AddEvent, EditEvent } from "./add-event";
 import { Fold } from "./fold";
 import { NextUp, TodayList } from "./today";
-import { TodoAdd } from "./todo-add";
-import { TodoItem } from "./todo-item";
+import { ListOpener, ListsSection, type ListKit } from "./lists";
 import { calText, calTitle } from "./fonts";
 import { PosterUpload } from "./poster-upload";
 import "./calendar.css";
@@ -58,7 +58,18 @@ export default function CalendarPage() {
 async function Calendar() {
   await connection();
   const today = todayKyiv();
-  const [events, todos, cycles, tags, someday] = await Promise.all([listEvents(), listTodos(today), listCycles(), listTags(), listSomeday()]);
+  const [events, lists, cycles, tags, someday] = await Promise.all([listEvents(), listLists(), listCycles(), listTags(), listSomeday()]);
+  // Події для прив'язки списків: найближчі спершу; минулі — лише ті, до яких уже прив'язано список (для архіву).
+  const linked = new Set(lists.map((l) => l.event_id));
+  const lk: ListKit = {
+    lists,
+    today,
+    events: events
+      .map((e) => ({ e, last: e.weekdays ? (e.repeat_until ?? "9999-12-31") : (e.end_date ?? e.date) }))
+      .filter(({ e, last }) => last >= today || linked.has(e.id))
+      .sort((a, b) => a.e.date.localeCompare(b.e.date))
+      .map(({ e, last }) => ({ id: e.id, title: e.title, date: e.date, label: dayMonthLabel(e.date), past: last < today })),
+  };
   const agenda = buildAgenda(events, today);
   const laterCount = agenda.later.reduce((n, d) => n + d.items.length, 0);
   const pastCount = agenda.past.reduce((n, d) => n + d.items.length, 0);
@@ -84,7 +95,7 @@ async function Calendar() {
             key={e.id}
             o={{ event: e, date: e.date }}
             today={today}
-            tags={tags}
+            tags={tags} lk={lk}
             strip={
               <>
                 🧳 <b>{e.title}</b> · день {daysBetween(e.date, today) + 1} з {daysBetween(e.date, e.end_date!) + 1} ·{" "}
@@ -93,10 +104,10 @@ async function Calendar() {
             }
           />
         ))}
-        <Day tags={tags} day={agenda.today} today={today} emptyText="Вільний день ✨" live />
+        <Day tags={tags} lk={lk} day={agenda.today} today={today} emptyText="Вільний день ✨" live />
       </section>
 
-      <Todos todos={todos} />
+      <ListsSection kit={lk} />
 
       <Fold
         id="someday"
@@ -116,14 +127,14 @@ async function Calendar() {
 
       <section className="cal-sec">
         <h2>Завтра</h2>
-        <Day tags={tags} day={agenda.tomorrow} today={today} emptyText="Поки нічого не заплановано" />
+        <Day tags={tags} lk={lk} day={agenda.tomorrow} today={today} emptyText="Поки нічого не заплановано" />
       </section>
 
       {agenda.week.length > 0 && (
         <section className="cal-sec">
           <h2>Цей тиждень</h2>
           {agenda.week.map((d) => (
-            <Day tags={tags} key={d.date} day={d} today={today} />
+            <Day tags={tags} lk={lk} key={d.date} day={d} today={today} />
           ))}
         </section>
       )}
@@ -137,7 +148,7 @@ async function Calendar() {
         }
       >
         {agenda.later.length ? (
-          agenda.later.map((d) => <Day tags={tags} key={d.date} day={d} today={today} />)
+          agenda.later.map((d) => <Day tags={tags} lk={lk} key={d.date} day={d} today={today} />)
         ) : (
           <p className="cal-muted">Далі поки нічого немає.</p>
         )}
@@ -157,7 +168,7 @@ async function Calendar() {
         }
       >
         {agenda.past.length ? (
-          agenda.past.map((d) => <Day tags={tags} key={d.date} day={d} today={today} past />)
+          agenda.past.map((d) => <Day tags={tags} lk={lk} key={d.date} day={d} today={today} past />)
         ) : (
           <p className="cal-muted">Минулих подій ще немає.</p>
         )}
@@ -175,6 +186,7 @@ function plural(n: number): string {
 
 function Day({
   tags,
+  lk,
   day,
   today,
   emptyText,
@@ -182,6 +194,7 @@ function Day({
   live = false,
 }: {
   tags: CalTag[];
+  lk: ListKit;
   day: AgendaDay;
   today: string;
   emptyText?: string;
@@ -202,14 +215,14 @@ function Day({
             key: `${o.event.id}-${o.date}`,
             time: o.event.time ? o.event.time.slice(0, 5) : null,
             title: o.event.title,
-            node: <EventRow o={o} today={today} tags={tags} />,
+            node: <EventRow o={o} today={today} tags={tags} lk={lk} />,
           }))}
         />
       ) : day.items.length ? (
         <ul>
           {day.items.map((o) => (
             <li key={`${o.event.id}-${o.date}`} className="cal-slot">
-              <EventRow o={o} today={today} tags={tags} />
+              <EventRow o={o} today={today} tags={tags} lk={lk} />
             </li>
           ))}
         </ul>
@@ -221,9 +234,10 @@ function Day({
 }
 
 /** Подія: рядок «час — назва»; натиснути — розгорнуться місце, нотатка, зображення й дії. */
-function EventRow({ o, today, tags, strip }: { o: Occurrence; today: string; tags: CalTag[]; strip?: ReactNode }) {
+function EventRow({ o, today, tags, lk, strip }: { o: Occurrence; today: string; tags: CalTag[]; lk: ListKit; strip?: ReactNode }) {
   const e = o.event;
-  const extras = [e.place && "📍", e.note && "💬", e.url && "🔗", e.has_poster && "🖼"].filter(Boolean).join(" ");
+  const eventLists = lk.lists.filter((l) => l.event_id === e.id);
+  const extras = [eventLists.length && "☑️", e.place && "📍", e.note && "💬", e.url && "🔗", e.has_poster && "🖼"].filter(Boolean).join(" ");
   return (
     <div className={strip ? "cal-ongoing" : `cal-ev ${e.tag ? "tagged" : ""}`}>
       <details>
@@ -276,6 +290,9 @@ function EventRow({ o, today, tags, strip }: { o: Occurrence; today: string; tag
                 <button className="cal-link">Пропустити {dayMonthLabel(o.date)}</button>
               </form>
             )}
+            {eventLists.map((l) => (
+              <ListOpener key={l.id} list={l} kit={lk} />
+            ))}
             <EditEvent event={e} today={today} tags={tags} />
             <PosterUpload eventId={e.id} label={e.has_poster ? "Замінити зображення" : "Додати зображення"} />
             {e.has_poster && (
@@ -295,22 +312,6 @@ function EventRow({ o, today, tags, strip }: { o: Occurrence; today: string; tag
         </div>
       </details>
     </div>
-  );
-}
-
-function Todos({ todos }: { todos: CalTodo[] }) {
-  return (
-    <section className="cal-sec cal-todos">
-      <h2>Справи</h2>
-      {todos.length > 0 && (
-        <ul>
-          {todos.map((t) => (
-            <TodoItem key={t.id} todo={t} />
-          ))}
-        </ul>
-      )}
-      <TodoAdd />
-    </section>
   );
 }
 

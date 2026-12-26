@@ -174,3 +174,28 @@
 .cal-ongoing summary { cursor: pointer; list-style: none; } .cal-ongoing summary::-webkit-details-marker { display: none; } .cal-ongoing .cal-more { margin-top: 8px; }
 
 .cal-later { font-weight: 600; color: var(--ink); }
+
+/* Списки */
+.cal-cards { display: grid; gap: 8px; margin: 4px 0 6px; }
+.cal-card { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; width: 100%; padding: 11px 12px; text-align: left;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--paper); font: inherit; color: var(--ink); cursor: pointer; }
+.cal-card-title { min-width: 0; font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
+.cal-card-meta { flex: none; color: var(--muted); font-size: 13px; }
+.cal-cards.archived .cal-card { opacity: .6; }
+.cal-archive-toggle { margin-top: 8px; }
+.cal-list-meta { margin: 0; font-size: 13px; }
+.cal-list-items { list-style: none; padding: 0; margin: 0; }
+.cal-list-sheet .done .cal-box { background: var(--accent); border-color: var(--accent); }
+.cal-list-sheet .done .cal-todo span:last-child { text-decoration: line-through; color: var(--muted); }
+.cal-group { border-top: 1px solid var(--line); padding-top: 8px; }
+.cal-group > summary { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; cursor: pointer; list-style: none; font-weight: 600; font-size: 15px; }
+.cal-group > summary::-webkit-details-marker { display: none; }
+.cal-group > summary::before { content: "▾"; color: var(--muted); font-size: 12px; }
+.cal-group:not([open]) > summary::before { content: "▸"; }
+.cal-group-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cal-group-count { color: var(--muted); font-weight: 400; font-size: 13px; }
+.cal-group.complete > summary { color: var(--muted); }
+.cal-group-tools { margin: 2px 0 8px; font-size: 13px; }
+.cal-list-settings { display: grid; gap: 12px; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.cal-list-settings-form { display: grid; gap: 10px; }
+.cal-sheet-pad { height: 20px; }

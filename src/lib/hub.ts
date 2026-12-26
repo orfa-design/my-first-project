@@ -21,7 +21,6 @@ import {
 import { withPreviewImage } from "./link-preview";
 import { getShareToken, regenerateShareToken } from "./data/share";
 import {
-  addTodo,
   createEvent,
   deleteCycle,
   deleteEvent,
@@ -32,13 +31,10 @@ import {
   listCycles,
   startCycle,
   updateCycle,
-  deleteTodo,
   getEvent,
   listEvents,
-  listTodos,
   removePoster,
   setPoster,
-  setTodoDone,
   skipOccurrence,
   unskipOccurrence,
   updateEvent,
@@ -48,6 +44,7 @@ import {
   scheduleSomeday,
   updateSomeday,
 } from "./data/calendar";
+import * as lists from "./data/lists";
 import { buildAgenda } from "./calendar";
 import { addChannel, getChannel, listChannels, refreshChannel, removeChannel } from "./data/news";
 import { channelUsername } from "./telegram";
@@ -110,6 +107,9 @@ import {
   calSomedayInput,
   calSomedayPatch,
   calTodoInput,
+  calListAdd,
+  calListInput,
+  calListPatch,
 } from "./schemas";
 
 // Команди, якими AI читає й змінює дані Study Hub.
@@ -198,7 +198,14 @@ const HELP = `Study Hub CLI. Використання: npm run hub -- <кома�
   cal poster-url <id> <url зображення>    Завантажити зображення за адресою (велике — зменшується)
   someday list | someday add '<json>' | someday update <id> '<json>' | someday delete <id>
   someday schedule <id> '{"date":"2026-12-20","time":"19:00"}'   (стає подією, зі списку «Колись» зникає)
-  todo list | todo add "<текст>" | todo done <id> | todo undo <id> | todo delete <id>
+  todo list | todo add "<текст>" | todo done <id> | todo undo <id> | todo delete <id>   (= щоденний список «Справи»)
+  list all                                   Списки: назва, прогрес, прив'язана подія.
+  list show <id|назва>                       Список із групами й пунктами (id пунктів — для done/undo).
+  list create '{"title": "Мадейра", "event_id": "<id події>", "items": ["..."], "groups": [{"title": "Одяг", "items": ["..."]}]}'
+  list add <id|назва> '{"group": "Одяг", "items": ["купальник", "капелюх"]}'   (групу створить, якщо нема; без group — без групи)
+  list update <id|назва> '{"title": "...", "event_id": "<id>" | null}' | list copy <id|назва> ['{"title": "..."}']
+  list done <id пункту>… | list undo <id>… | list item-rename <id> "<текст>" | list item-delete <id>
+  list group-rename <id групи> "<назва>" | list group-delete <id групи> (разом з пунктами) | list clear <id|назва> | list delete <id|назва>
 
   news list                               Новини: канали з кількістю непрочитаних (для власниці)
   news add <t.me/назва | @назва>          Додати публічний Telegram-канал (потрібна вебверсія t.me/s/…)
@@ -215,6 +222,27 @@ const HELP = `Study Hub CLI. Використання: npm run hub -- <кома�
 
   '<json>' можна замінити на "-" і передати JSON через stdin.
   create без --force відмовляє, якщо знайдено схожий запис (код виходу 2).`;
+
+/** Пункти щоденного списку, як на сторінці: невиконані й виконані сьогодні. */
+async function dailyItems(id: string) {
+  const today = todayKyiv();
+  return ((await lists.getList(id))?.items ?? []).filter((i) => !i.done_on || i.done_on === today);
+}
+
+/** Список для CLI: пункти по групах. */
+function listView(l: Awaited<ReturnType<typeof lists.listLists>>[number]) {
+  const item = (i: (typeof l.items)[number]) => ({ id: i.id, title: i.title, done: Boolean(i.done_at) });
+  return {
+    id: l.id,
+    title: l.title,
+    daily: l.daily,
+    event_id: l.event_id,
+    done: l.items.filter((i) => i.done_at).length,
+    total: l.items.length,
+    items: l.items.filter((i) => !i.group_id).map(item),
+    groups: l.groups.map((g) => ({ id: g.id, title: g.title, items: l.items.filter((i) => i.group_id === g.id).map(item) })),
+  };
+}
 
 export class HubError extends Error {
   constructor(
@@ -481,7 +509,7 @@ export async function runHubCommand(argv: string[], stdin?: string): Promise<unk
             week: agenda.week.map(day),
             later: agenda.later.map(day),
             past: agenda.past.map(day),
-            todos: await listTodos(today),
+            todos: await dailyItems(await lists.dailyListId()),
           };
         }
         case "list":
@@ -611,21 +639,84 @@ export async function runHubCommand(argv: string[], stdin?: string): Promise<unk
       }
       break;
 
-    case "todo":
+    // Справи — це щоденний список «Справи» (див. list).
+    case "todo": {
+      const daily = await lists.dailyListId();
       switch (action) {
         case "list":
-          return listTodos(todayKyiv());
+          return dailyItems(daily);
         case "add":
-          return addTodo(validate(calTodoInput, { title: need(a1, "текст справи") }).title);
+          return lists.addItem(daily, validate(calTodoInput, { title: need(a1, "текст справи") }).title);
         case "done":
-          return orNotFound(await setTodoDone(need(a1, "id"), true), "Справу");
+          return orNotFound(await lists.setItemDone(need(a1, "id"), true), "Справу");
         case "undo":
-          return orNotFound(await setTodoDone(need(a1, "id"), false), "Справу");
+          return orNotFound(await lists.setItemDone(need(a1, "id"), false), "Справу");
         case "delete":
-          await deleteTodo(need(a1, "id"));
+          await lists.deleteItem(need(a1, "id"));
           return { deleted: a1 };
       }
       break;
+    }
+
+    case "list": {
+      const list = async (ref: string | undefined) => orNotFound(await lists.findList(need(ref, "id або назву списку")), "Список");
+      switch (action) {
+        case "all":
+          return (await lists.listLists()).map((l) => ({
+            id: l.id,
+            title: l.title,
+            daily: l.daily,
+            event_id: l.event_id,
+            groups: l.groups.map((g) => g.title),
+            done: l.items.filter((i) => i.done_at).length,
+            total: l.items.length,
+          }));
+        case "show":
+          return listView(await list(a1));
+        case "create":
+          return listView(await lists.createList(validate(calListInput, readJson(a1, stdin))));
+        case "update":
+          return listView(orNotFound(await lists.updateList((await list(a1)).id, validate(calListPatch, readJson(a2, stdin))), "Список"));
+        case "delete": {
+          const l = await list(a1);
+          if (!(await lists.deleteList(l.id))) throw new HubError("Щоденний список «Справи» не видаляється", 1);
+          return { deleted: l.id, title: l.title };
+        }
+        case "copy": {
+          const l = await list(a1);
+          const title = a2 ? validate(calListPatch, readJson(a2, stdin)).title : undefined;
+          return listView((await lists.copyList(l.id, title))!);
+        }
+        case "add": {
+          const l = await list(a1);
+          const input = validate(calListAdd, readJson(a2, stdin));
+          const group = input.group ? await lists.ensureGroup(l.id, input.group) : null;
+          for (const title of input.items) await lists.addItem(l.id, title, group?.id ?? null);
+          return listView((await lists.getList(l.id))!);
+        }
+        case "done":
+        case "undo": {
+          const ids = positional.slice(2);
+          if (!ids.length) need(undefined, "id пункту");
+          const done = [];
+          for (const id of ids) done.push(orNotFound(await lists.setItemDone(id, action === "done"), "Пункт"));
+          return done;
+        }
+        case "item-rename":
+          return orNotFound(await lists.renameItem(need(a1, "id пункту"), validate(calTodoInput, { title: need(a2, "новий текст") }).title), "Пункт");
+        case "item-delete":
+          await lists.deleteItem(need(a1, "id пункту"));
+          return { deleted: a1 };
+        case "group-rename":
+          return orNotFound(await lists.renameGroup(need(a1, "id групи"), validate(calTodoInput, { title: need(a2, "нову назву") }).title), "Групу");
+        case "group-delete":
+          await lists.deleteGroup(need(a1, "id групи"));
+          return { deleted: a1 };
+        case "clear":
+          return { removed: await lists.clearDone((await list(a1)).id) };
+      }
+      break;
+    }
 
     case "share":
       switch (action) {
