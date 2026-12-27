@@ -13,9 +13,11 @@ import {
   ensureGroup,
   renameGroup,
   renameItem,
+  restoreItem,
   setItemDone,
   updateList,
 } from "@/lib/data/lists";
+import type { CalListItem } from "@/lib/types";
 
 // Дії над списками (to-do). Порожній текст ігнорується.
 
@@ -57,10 +59,12 @@ export async function clearDoneAction(id: string): Promise<void> {
   await done(clearDone(id));
 }
 
-export async function addGroupAction(listId: string, formData: FormData): Promise<void> {
+/** Нова група; повертає її id, щоб одразу додавати пункти саме в неї. */
+export async function addGroupAction(listId: string, formData: FormData): Promise<string | null> {
   await requireSession();
   const title = clean(formData.get("title"));
-  if (title) await done(ensureGroup(listId, title));
+  if (!title) return null;
+  return (await done(ensureGroup(listId, title))).id;
 }
 
 export async function renameGroupAction(id: string, title: string): Promise<void> {
@@ -92,4 +96,10 @@ export async function renameItemAction(id: string, title: string): Promise<void>
 export async function deleteItemAction(id: string): Promise<void> {
   await requireSession();
   await done(deleteItem(id));
+}
+
+/** «Повернути» після видалення. */
+export async function restoreItemAction(item: CalListItem): Promise<void> {
+  await requireSession();
+  await done(restoreItem(item));
 }
