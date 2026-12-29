@@ -108,6 +108,8 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
       {showGroup && group ? (
         <TxCategories categories={categories} tags={await tagNames()}>
           <GroupBrowser
+            // Новий ключ на кожну категорію й місяць — інакше лишався вибір з попередньої групи й список був порожній.
+            key={`${month}-${categoryId}`}
             txs={txs}
             patterns={rulePatterns(txs)}
             group={{ id: group.id, name: group.name }}
