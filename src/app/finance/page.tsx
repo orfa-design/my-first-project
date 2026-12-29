@@ -35,11 +35,14 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
   const today = todayKyiv();
   const thisMonth = today.slice(0, 7);
   const raw = Array.isArray(params.m) ? params.m[0] : params.m;
-  const month = raw && /^\d{4}-\d{2}$/.test(raw) && raw <= thisMonth ? raw : thisMonth;
+  // Уперед — на 11 місяців (назви місяців не повторюються): там лише «Заплановано» (регулярні платежі й разові пункти).
+  const lastMonth = shiftMonth(thisMonth, 11);
+  const month = raw && /^\d{4}-\d{2}$/.test(raw) && raw <= lastMonth ? raw : thisMonth;
+  const isFuture = month > thisMonth;
   // Вигляд «Куди йдуть гроші»: за категоріями (типово) чи витрати за датою — як вибрала востаннє.
   const view = (await cookies()).get("fn_view")?.value === "list" ? "list" : "groups";
   const isCurrent = month === thisMonth;
-  const planMonths = [thisMonth, shiftMonth(thisMonth, 1)];
+  const planMonths = isFuture ? [month] : [thisMonth, shiftMonth(thisMonth, 1)];
   const [s, inv, positions, categories, accounts, txs, plans] = await Promise.all([
     getMonthSummary(month, today),
     investSummary(month),
@@ -47,7 +50,7 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
     listCategories(),
     listAccounts(),
     view === "list" ? listTransactions({ month }) : Promise.resolve([]),
-    isCurrent ? getPlans(planMonths, today) : Promise.resolve([]),
+    isCurrent || isFuture ? getPlans(planMonths, today) : Promise.resolve([]),
   ]);
   const planLeft = plans[0]?.left ?? 0;
   const spending = txs.filter((t) => t.kind === "expense" || t.kind === "refund");
@@ -64,9 +67,23 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
         <div className="fn-month">
           <Link href={`/finance?m=${shiftMonth(month, -1)}`} aria-label="Попередній місяць">‹</Link>
           <h1>{MONTHS[m - 1]}</h1>
-          <Link href={`/finance?m=${shiftMonth(month, 1)}`} aria-label="Наступний місяць" aria-disabled={isCurrent || undefined}>›</Link>
+          <Link href={`/finance?m=${shiftMonth(month, 1)}`} aria-label="Наступний місяць" aria-disabled={month >= lastMonth || undefined}>›</Link>
         </div>
       </header>
+
+      {isFuture ? (
+        <>
+          <section className="fn-hero">
+            <div className="fn-lbl">Заплановано</div>
+            <div className="fn-big">{uah(planLeft).replace(" ₴", "")} <small>₴</small></div>
+            <div className="fn-inc">
+              <div className="fn-sub">Витрат ще немає — місяць не почався. Тут те, що вже відомо наперед.</div>
+            </div>
+          </section>
+          <PlanSection plans={plans} categories={categories} months={planMonths} today={today} />
+        </>
+      ) : (
+      <>
 
       <section className="fn-hero">
         <div className="fn-lbl">Витрачено</div>
@@ -89,7 +106,7 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
         </div>
       </section>
 
-      {isCurrent && <PlanSection plans={plans} categories={categories} months={planMonths} />}
+      {isCurrent && <PlanSection plans={plans} categories={categories} months={planMonths} today={today} />}
 
       <section className="fn-sec">
         <h2>
@@ -225,6 +242,9 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
           </span>
           <span>›</span>
         </Link>
+      )}
+
+      </>
       )}
 
       <AddTx categories={categories} accounts={accounts} today={today} />
