@@ -15,6 +15,7 @@ export { CategorySelect, KIND_LABELS, KindPicker } from "./fields";
 
 const TABS = [
   { href: "/finance", label: "Огляд" },
+  { href: "/finance/limits", label: "Ліміти" },
   { href: "/finance/transactions", label: "Операції" },
   { href: "/finance/recurring", label: "Платежі" },
   { href: "/finance/tags", label: "Мітки" },
@@ -55,7 +56,7 @@ function Tabs({ current, month }: { current: string; month?: string }) {
     <nav className="fn-tabs" aria-label="Фінанси">
       <ul>
         {TABS.map((t) => {
-          const keepsMonth = month && (t.href === "/finance" || t.href === "/finance/transactions");
+          const keepsMonth = month && (t.href === "/finance" || t.href === "/finance/transactions" || t.href === "/finance/limits");
           return (
             <li key={t.href}>
               <Link href={keepsMonth ? `${t.href}?m=${month}` : t.href} aria-current={t.href === current ? "page" : undefined}>{t.label}</Link>
