@@ -10,16 +10,30 @@ import { CategorySelect } from "./fields";
 const MONTHS_SHORT = ["січ", "лют", "бер", "кві", "тра", "чер", "лип", "сер", "вер", "жов", "лис", "гру"];
 const MONTHS_IN = ["січень", "лютий", "березень", "квітень", "травень", "червень", "липень", "серпень", "вересень", "жовтень", "листопад", "грудень"];
 
+/** Місяці для форми: від показаного на 11 місяців уперед від поточного. */
+function formMonths(from: string, thisMonth: string): string[] {
+  const out: string[] = [];
+  const [ty, tm] = thisMonth.split("-").map(Number);
+  for (let k = 0; k < 12; k++) {
+    const d = new Date(Date.UTC(ty, tm - 1 + k, 1)).toISOString().slice(0, 7);
+    if (d >= from) out.push(d);
+  }
+  return out;
+}
+
 export function monthName(month: string): string {
   return MONTHS_IN[Number(month.slice(5, 7)) - 1];
 }
 
-export function PlanSection({ plans, categories, months }: { plans: FinPlan[]; categories: FinCategory[]; months: string[] }) {
+export function PlanSection({ plans, categories, months, today }: { plans: FinPlan[]; categories: FinCategory[]; months: string[]; today: string }) {
+  const thisMonth = today.slice(0, 7);
+  // У майбутньому місяці — один рядок, одразу розгорнутий.
+  const single = plans.length === 1;
   return (
     <section className="fn-sec fn-plan">
       <h2>Заплановано</h2>
-      {plans.map((p, i) => (
-        <PlanMonth key={p.month} plan={p} current={i === 0} />
+      {plans.map((p) => (
+        <PlanMonth key={p.month} plan={p} current={p.month === thisMonth} open={single} />
       ))}
       <details className="fn-plan-add">
         <summary>+ Запланувати витрату</summary>
@@ -37,7 +51,7 @@ export function PlanSection({ plans, categories, months }: { plans: FinPlan[]; c
               <label>
                 Місяць
                 <select name="month" defaultValue={months[0]}>
-                  {months.map((m) => (
+                  {formMonths(months[0], thisMonth).map((m) => (
                     <option key={m} value={m}>{monthName(m)}</option>
                   ))}
                 </select>
@@ -66,11 +80,11 @@ export function PlanSection({ plans, categories, months }: { plans: FinPlan[]; c
   );
 }
 
-function PlanMonth({ plan, current }: { plan: FinPlan; current: boolean }) {
+function PlanMonth({ plan, current, open: expanded }: { plan: FinPlan; current: boolean; open: boolean }) {
   const open = plan.items.filter((x) => !x.paid);
   const paid = plan.items.filter((x) => x.paid);
   return (
-    <details className="fn-plan-m">
+    <details className="fn-plan-m" open={expanded}>
       <summary className="fn-row">
         <span className="n">
           {current ? "Ще цього місяця" : `На ${monthName(plan.month)}`}
