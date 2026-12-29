@@ -2,7 +2,14 @@ import {
   applyRules,
   categorize,
   createCategory,
+  createPlanned,
   createRecurring,
+  deletePlanned,
+  getPlan,
+  getPlanned,
+  listPlanned,
+  markPlannedPaid,
+  updatePlanned,
   createTag,
   createTransaction,
   deleteCategory,
@@ -45,7 +52,7 @@ import {
 import { todayKyiv } from "./dates";
 import { monoAccounts, monoConnect, monoSetWebhook, monoSync } from "./mono";
 import { flag, HubError, need, orNotFound, readJson, validate } from "./hub";
-import { FIN_KINDS, finCategoryInput, finRecurringInput, finRecurringPatch, finRuleInput, finTagInput, finTagPatch, finTxInput, finTxPatch } from "./schemas";
+import { FIN_KINDS, finCategoryInput, finPlannedInput, finPlannedPatch, finRecurringInput, finRecurringPatch, finRuleInput, finTagInput, finTagPatch, finTxInput, finTxPatch } from "./schemas";
 import type { FinKind } from "./types";
 
 // Команди фінансів: npm run hub -- fin <команда>. Суми у відповідях — у гривнях.
@@ -104,6 +111,15 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
   rule add '{"pattern": "моя карта visa signature", "kind": "transfer"}'   … або тип (переказ між своїми тощо)
   rule delete <id> | rule apply           apply — розкласти «Нерозібране» за правилами
 
+  plan [РРРР-ММ]                          «Заплановано» на місяць (типово поточний): разові пункти й регулярні
+                                          платежі, що на нього випадають; left — ще не сплачено, paid — сплачено
+  plan list [РРРР-ММ] | plan get <id>     Лише разові пункти
+  plan add '{"title": "Оренда в Дніпрі", "amount": 3000, "month": "2027-01"}'
+                                          Поля: title, amount, month (РРРР-ММ) або due_date (РРРР-ММ-ДД), category,
+                                          match (текст в описі банку — витрата сама позначить пункт сплаченим), note
+  plan update <id> '<json>' | plan delete <id>
+  plan paid <id> [<id операції>]          Позначити сплаченим | plan unpaid <id> — повернути в заплановане
+
   recurring list | recurring get <id>
   recurring add '<json>'                  Поля: title, amount, category, every_months (1 — щомісяця, 12 — щороку),
                                           next_date, installments_left (розстрочка), match (текст в описі банку,
@@ -121,7 +137,7 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
                                           next_from у відповіді — з якої дати продовжити наступним запитом.`;
 
 /** Копійки → гривні в усьому, що повертаємо (поля сум). */
-const MONEY_KEYS = new Set(["refunded", "invested", "returned", "income_month", "current", "closed_profit", "amount", "total", "prev", "spent", "income", "income_partner", "prev_spent", "avg_per_day", "can_per_day", "recurring_due"]);
+const MONEY_KEYS = new Set(["refunded", "invested", "returned", "income_month", "current", "closed_profit", "amount", "total", "prev", "spent", "income", "income_partner", "prev_spent", "avg_per_day", "can_per_day", "recurring_due", "left", "paid"]);
 function toUah(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(toUah);
   if (value && typeof value === "object" && !(value instanceof Date)) {
@@ -347,6 +363,30 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
           if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new HubError("--from: РРРР-ММ-ДД");
           return monoSync(need(a1, "рахунок"), from);
         }
+      }
+      break;
+
+    case "plan":
+      switch (action) {
+        case undefined:
+          return getPlan(month(undefined), todayKyiv());
+        case "list":
+          return listPlanned(a1 === undefined ? undefined : month(a1));
+        case "get":
+          return orNotFound(await getPlanned(need(a1, "id")), "Запланований пункт");
+        case "add":
+          return createPlanned(validate(finPlannedInput, readJson(a1, stdin)));
+        case "update":
+          return orNotFound(await updatePlanned(need(a1, "id"), validate(finPlannedPatch, readJson(a2, stdin))), "Запланований пункт");
+        case "delete":
+          await deletePlanned(need(a1, "id"));
+          return { deleted: a1 };
+        case "paid":
+          return orNotFound(await markPlannedPaid(need(a1, "id"), true, a2), "Запланований пункт");
+        case "unpaid":
+          return orNotFound(await markPlannedPaid(need(a1, "id"), false), "Запланований пункт");
+        default:
+          if (/^\d{4}-\d{2}$/.test(action)) return getPlan(action, todayKyiv());
       }
       break;
 

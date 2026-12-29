@@ -263,6 +263,42 @@ export type FinTag = {
 
 export type FinRule = { id: string; pattern: string; category_id: string | null; category: string | null; kind: FinKind | null };
 
+/** Разова запланована витрата (місяць — РРРР-ММ). */
+export type FinPlanned = {
+  id: string;
+  title: string;
+  amount: number;
+  month: string;
+  due_date: string | null;
+  category_id: string | null;
+  category: string | null;
+  match: string | null;
+  note: string | null;
+  paid: boolean;
+  tx_id: string | null;
+};
+
+/** Рядок блоку «Заплановано»: разовий план або регулярний платіж, що випадає на місяць. */
+export type FinPlanItem = {
+  source: "planned" | "recurring";
+  /** id плану чи регулярного платежу. */
+  id: string;
+  title: string;
+  amount: number;
+  date: string | null;
+  category: string | null;
+  paid: boolean;
+  overdue: boolean;
+};
+
+export type FinPlan = {
+  month: string;
+  items: FinPlanItem[];
+  /** Ще не сплачено. */
+  left: number;
+  paid: number;
+};
+
 export type FinRecurring = {
   id: string;
   title: string;

@@ -3,19 +3,19 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { getMonthSummary, investSummary, listAccounts, listInvestments, listCategories, listTransactions, shiftMonth } from "@/lib/data/finance";
+import { getMonthSummary, getPlans, investSummary, listAccounts, listInvestments, listCategories, listTransactions, shiftMonth } from "@/lib/data/finance";
 import { todayKyiv } from "@/lib/dates";
 import { uah } from "@/lib/money";
 import { setViewAction } from "./actions";
+import { PlanSection } from "./plan";
 import { TxDays } from "./tx-list";
 import { AddTx, Shell } from "./ui";
 
-// Огляд місяця: скільки витрачено, на що, з якою швидкістю і які платежі попереду.
+// Огляд місяця: скільки витрачено, на що і що ще заплановано (доходи тут не показуємо).
 
 export const metadata: Metadata = { title: "Фінанси" };
 
 const MONTHS = ["Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень", "Липень", "Серпень", "Вересень", "Жовтень", "Листопад", "Грудень"];
-const MONTHS_SHORT = ["січ", "лют", "бер", "кві", "тра", "чер", "лип", "сер", "вер", "жов", "лис", "гру"];
 // Кольори груп у частках: від найбільшої. Решта — сірі.
 const PALETTE = ["#d4ff3a", "#f2f2ee", "#ff7a59", "#7cc4ff", "#c59bff", "#ffd36b", "#8a8a85", "#5a5a56", "#3f3f3b"];
 
@@ -38,21 +38,23 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
   const month = raw && /^\d{4}-\d{2}$/.test(raw) && raw <= thisMonth ? raw : thisMonth;
   // Вигляд «Куди йдуть гроші»: за категоріями (типово) чи витрати за датою — як вибрала востаннє.
   const view = (await cookies()).get("fn_view")?.value === "list" ? "list" : "groups";
-  const [s, inv, positions, categories, accounts, txs] = await Promise.all([
+  const isCurrent = month === thisMonth;
+  const planMonths = [thisMonth, shiftMonth(thisMonth, 1)];
+  const [s, inv, positions, categories, accounts, txs, plans] = await Promise.all([
     getMonthSummary(month, today),
     investSummary(month),
     listInvestments(),
     listCategories(),
     listAccounts(),
     view === "list" ? listTransactions({ month }) : Promise.resolve([]),
+    isCurrent ? getPlans(planMonths, today) : Promise.resolve([]),
   ]);
+  const planLeft = plans[0]?.left ?? 0;
   const spending = txs.filter((t) => t.kind === "expense" || t.kind === "refund");
 
   const [y, m] = month.split("-").map(Number);
-  const isCurrent = month === thisMonth;
   const shares = s.groups.filter((g) => g.total > 0 && g.name !== "Повернення");
   const color = (i: number) => PALETTE[Math.min(i, PALETTE.length - 1)];
-  const spentShare = s.income > 0 ? Math.round((s.spent / s.income) * 100) : null;
   const empty = s.spent === 0 && s.income === 0;
 
   return (
@@ -70,11 +72,15 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
         <div className="fn-lbl">Витрачено</div>
         <div className="fn-big">{uah(s.spent).replace(" ₴", "")} <small>₴</small></div>
         <div className="fn-inc">
-          <div>
-            <span className="fn-lbl">Отримано</span>
-            <b>{uah(s.income)}</b>
-          </div>
-          {s.income_partner > 0 && <div className="fn-sub">з них від чоловіка · {uah(s.income_partner)}</div>}
+          {planLeft > 0 && (
+            <>
+              <div>
+                <span className="fn-lbl">Разом за місяць вийде</span>
+                <b>≈ {uah(s.spent + planLeft)}</b>
+              </div>
+              <div className="fn-sub">з них ще заплановано · {uah(planLeft)}</div>
+            </>
+          )}
           {s.prev_spent > 0 && (
             <div className="fn-sub">
               минулого місяця витрачено {uah(s.prev_spent)}
@@ -83,42 +89,7 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
         </div>
       </section>
 
-      {s.pace.avg_per_day !== null && s.spent > 0 && (
-        <>
-          <section className="fn-pace">
-            <div className="fn-pc">
-              <div className="fn-lbl">У середньому</div>
-              <b>{uah(s.pace.avg_per_day)}</b>
-              <span>на день</span>
-            </div>
-            {s.pace.can_per_day !== null ? (
-              <div className="fn-pc main">
-                <div className="fn-lbl">Можна до кінця місяця</div>
-                <b>~ {uah(s.pace.can_per_day)}</b>
-                <span>на день · {s.pace.days_left} дн.</span>
-              </div>
-            ) : (
-              <div className="fn-pc">
-                <div className="fn-lbl">{isCurrent ? "Можна на день" : "Днів у місяці"}</div>
-                <b>{isCurrent ? "—" : s.pace.days}</b>
-                <span>{isCurrent ? "з'явиться, коли буде дохід" : "усього"}</span>
-              </div>
-            )}
-          </section>
-          {isCurrent && (
-            <>
-              <div className="fn-bar">
-                {spentShare !== null && <span className={spentShare > 100 ? "over" : ""} style={{ width: `${Math.min(spentShare, 100)}%` }} />}
-                <em style={{ left: `${(s.pace.elapsed / s.pace.days) * 100}%` }} />
-              </div>
-              <div className="fn-barlbl">
-                <span>{s.pace.elapsed} з {s.pace.days} днів</span>
-                {spentShare !== null && <span>{spentShare}% доходу витрачено</span>}
-              </div>
-            </>
-          )}
-        </>
-      )}
+      {isCurrent && <PlanSection plans={plans} categories={categories} months={planMonths} />}
 
       <section className="fn-sec">
         <h2>
@@ -196,46 +167,6 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
           </>
         )}
       </section>
-
-      {isCurrent && (
-        <section className="fn-sec">
-          <h2>
-            Найближчі платежі
-            {s.recurring_due > 0 && <small>ще {uah(s.recurring_due)} цього місяця</small>}
-          </h2>
-          {s.upcoming.length === 0 ? (
-            <p className="fn-empty">
-              Регулярних платежів поки немає. Напиши Claude, наприклад: «оренда 8000 щомісяця 20-го», або додай у «Платежах».
-            </p>
-          ) : (
-            <ul>
-              {s.upcoming.map((r) => {
-                const [, rm, rd] = r.next_date.split("-").map(Number);
-                return (
-                  <li key={r.id}>
-                    <Link href="/finance/recurring" className="fn-row">
-                      <span className={`fn-dt${r.overdue ? " late" : ""}`}>
-                        {rd}
-                        <small>{MONTHS_SHORT[rm - 1]}</small>
-                      </span>
-                      <span className="n">
-                        {r.title}
-                        {(r.installments_left !== null || r.overdue) && (
-                          <small>
-                            {r.overdue ? "мав бути сплачений · " : ""}
-                            {r.installments_left !== null ? `ще ${r.installments_left} платеж.` : ""}
-                          </small>
-                        )}
-                      </span>
-                      <b>{uah(r.amount)}</b>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-      )}
 
       {inv.count > 0 && (
         <section className="fn-sec">
