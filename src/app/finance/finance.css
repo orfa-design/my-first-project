@@ -182,3 +182,4 @@
 .fn-plan-acts { padding: 8px 0 12px 48px; }
 .fn-plan-add > summary { list-style: none; cursor: pointer; display: inline-block; margin-top: 10px; font-size: 13px; color: var(--lime); }
 .fn-plan-add > summary::-webkit-details-marker { display: none; }
+.fn-hero-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }

@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { getMonthSummary, getPlans, investSummary, listAccounts, listInvestments, listCategories, listTransactions, shiftMonth } from "@/lib/data/finance";
 import { todayKyiv } from "@/lib/dates";
 import { uah } from "@/lib/money";
-import { setViewAction } from "./actions";
+import { setBasisAction, setViewAction } from "./actions";
 import { PlanSection } from "./plan";
 import { TxDays } from "./tx-list";
 import { AddTx, Shell } from "./ui";
@@ -40,16 +40,19 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
   const month = raw && /^\d{4}-\d{2}$/.test(raw) && raw <= lastMonth ? raw : thisMonth;
   const isFuture = month > thisMonth;
   // Вигляд «Куди йдуть гроші»: за категоріями (типово) чи витрати за датою — як вибрала востаннє.
-  const view = (await cookies()).get("fn_view")?.value === "list" ? "list" : "groups";
+  const jar = await cookies();
+  const view = jar.get("fn_view")?.value === "list" ? "list" : "groups";
+  // Місяць операції: «за подіями» (квитки на березневу поїздку — у березні) чи «за карткою» (коли списали).
+  const basis = jar.get("fn_basis")?.value === "card" ? "card" : "events";
   const isCurrent = month === thisMonth;
   const planMonths = isFuture ? [month] : [thisMonth, shiftMonth(thisMonth, 1)];
   const [s, inv, positions, categories, accounts, txs, plans] = await Promise.all([
-    getMonthSummary(month, today),
+    getMonthSummary(month, today, basis),
     investSummary(month),
     listInvestments(),
     listCategories(),
     listAccounts(),
-    view === "list" ? listTransactions({ month }) : Promise.resolve([]),
+    view === "list" ? listTransactions({ month, basis }) : Promise.resolve([]),
     isCurrent || isFuture ? getPlans(planMonths, today) : Promise.resolve([]),
   ]);
   const planLeft = plans[0]?.left ?? 0;
@@ -86,7 +89,13 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
       <>
 
       <section className="fn-hero">
-        <div className="fn-lbl">Витрачено</div>
+        <div className="fn-hero-top">
+          <div className="fn-lbl">Витрачено</div>
+          <form action={setBasisAction} className="fn-view" aria-label="Як рахувати місяць">
+            <button name="basis" value="events" aria-pressed={basis === "events"}>За подіями</button>
+            <button name="basis" value="card" aria-pressed={basis === "card"}>За карткою</button>
+          </form>
+        </div>
         <div className="fn-big">{uah(s.spent).replace(" ₴", "")} <small>₴</small></div>
         <div className="fn-inc">
           {planLeft > 0 && (
@@ -103,6 +112,11 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
               минулого місяця витрачено {uah(s.prev_spent)}
             </div>
           )}
+          <div className="fn-sub">
+            {basis === "events"
+              ? "Поїздки (мітка з датами) — у місяці поїздки, навіть якщо оплачено раніше."
+              : "Кожна витрата — у місяці, коли гроші списали."}
+          </div>
         </div>
       </section>
 

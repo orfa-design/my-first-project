@@ -247,6 +247,10 @@ export type FinTransaction = {
   invest: "in" | "out" | null;
   /** Інвестиційна позиція (облігація), до якої належить: купівля, купон чи погашення. */
   investment_id: string | null;
+  /** Віднесено вручну до місяця бюджету (РРРР-ММ) або null. */
+  budget_month: string | null;
+  /** Місяць початку мітки з датами (РРРР-ММ) — туди операція йде «за подіями», якщо budget_month не задано. */
+  tag_month: string | null;
 };
 
 export type FinTag = {
@@ -289,6 +293,8 @@ export type FinPlanItem = {
   category: string | null;
   paid: boolean;
   overdue: boolean;
+  /** Цей рядок можна позначити сплаченим / скасувати позначку (у регулярного — лише найближчий період чи останній сплачений). */
+  toggle: boolean;
 };
 
 export type FinPlan = {

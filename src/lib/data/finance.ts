@@ -256,7 +256,16 @@ const txColumns = (sql: postgres.Sql) => sql`
   t.account_id, a.name as account, t.description, t.mcc, t.category_id,
   case when p.id is null then c.name else p.name || ' / ' || c.name end as category,
   t.from_partner, t.note, t.source, t.recurring_id, t.needs_review, t.refund_of, t.tag_id, g.name as tag, t.invest, t.investment_id,
+  to_char(t.budget_month, 'YYYY-MM') as budget_month, to_char(g.start_date, 'YYYY-MM') as tag_month,
   coalesce((select sum(r.amount) from fin_transactions r where r.refund_of = t.id and r.kind = 'refund'), 0)::int as refunded`;
+
+/**
+ * Як рахувати місяць операції: «events» — за подіями (вручну віднесений місяць, інакше місяць початку
+ * мітки з датами, інакше дата операції); «card» — за датою списання. Потрібен join мітки як g.
+ */
+export type FinBasis = "events" | "card";
+const txMonthDate = (sql: postgres.Sql, basis: FinBasis = "events") =>
+  basis === "card" ? sql`t.occurred_on` : sql`coalesce(t.budget_month, date_trunc('month', g.start_date)::date, t.occurred_on)`;
 
 const txFrom = (sql: postgres.Sql) => sql`
   fin_transactions t
@@ -267,6 +276,8 @@ const txFrom = (sql: postgres.Sql) => sql`
 
 export type TxFilter = {
   month?: string;
+  /** Як рахувати місяць (типово — за подіями). */
+  basis?: FinBasis;
   /** Категорія або група (з підкатегоріями). */
   categoryId?: string;
   /** Уся група цієї категорії (сама група й усі її підкатегорії) — для перемикача підкатегорій. */
@@ -287,7 +298,7 @@ export async function listTransactions(f: TxFilter = {}): Promise<FinTransaction
   return sql<FinTransaction[]>`
     select ${txColumns(sql)} from ${txFrom(sql)}
     where true
-      ${range ? sql`and t.occurred_on >= ${range.start} and t.occurred_on < ${range.end}` : sql``}
+      ${range ? sql`and ${txMonthDate(sql, f.basis)} >= ${range.start} and ${txMonthDate(sql, f.basis)} < ${range.end}` : sql``}
       ${f.categoryId ? sql`and (t.category_id = ${f.categoryId} or c.parent_id = ${f.categoryId})` : sql``}
       ${f.categoryFamilyOf ? sql`and coalesce(c.parent_id, c.id) = (select coalesce(parent_id, id) from fin_categories where id = ${f.categoryFamilyOf})` : sql``}
       ${f.uncategorized ? sql`and t.category_id is null and t.kind in ('expense', 'income')` : sql``}
@@ -388,7 +399,7 @@ export async function createTransaction(input: FinTxInput, opts: { force?: boole
   if (!input.recurring_id && row.kind === "expense") {
     if (!(await linkRecurring(sql, id))) await linkPlanned(sql, id);
   }
-  else if (input.recurring_id) await advanceRecurring(sql, input.recurring_id);
+  else if (input.recurring_id) await advanceRecurring(sql, input.recurring_id, id);
   return { created: (await getTransaction(id))! };
 }
 
@@ -578,11 +589,15 @@ export async function deleteRecurring(id: string): Promise<void> {
   await db()`delete from fin_recurring where id = ${id}`;
 }
 
-/** Платіж сплачено: наступна дата зсувається, розстрочка зменшується (на 0 — платіж вимикається). */
-async function advanceRecurring(sql: postgres.Sql, id: string) {
+/**
+ * Платіж сплачено: період записується в сплачені (з операцією, якщо є), наступна дата зсувається,
+ * розстрочка зменшується (на 0 — платіж вимикається).
+ */
+async function advanceRecurring(sql: postgres.Sql, id: string, txId?: string | null) {
   const [r] = await sql<{ next_date: string; every_months: number; installments_left: number | null }[]>`
     select next_date, every_months, installments_left from fin_recurring where id = ${id}`;
   if (!r) return;
+  await sql`insert into fin_recurring_paid (recurring_id, due_date, tx_id) values (${id}, ${r.next_date}, ${txId ?? null})`;
   const left = r.installments_left === null ? null : Math.max(0, r.installments_left - 1);
   await sql`update fin_recurring set
     next_date = ${addMonths(r.next_date, r.every_months)}, installments_left = ${left},
@@ -594,7 +609,24 @@ async function advanceRecurring(sql: postgres.Sql, id: string) {
 export async function markRecurringPaid(id: string, txId?: string): Promise<FinRecurring | null> {
   const sql = db();
   if (txId) await sql`update fin_transactions set recurring_id = ${id} where id = ${txId}`;
-  await advanceRecurring(sql, id);
+  await advanceRecurring(sql, id, txId);
+  return getRecurring(id);
+}
+
+/** Скасувати останню позначку «сплачено»: дата повертається на той період, операція відв'язується. */
+export async function undoRecurringPaid(id: string): Promise<FinRecurring | null> {
+  const sql = db();
+  const [last] = await sql<{ id: string; due_date: string; tx_id: string | null }[]>`
+    select id, due_date::text as due_date, tx_id from fin_recurring_paid where recurring_id = ${id}
+    order by due_date desc, created_at desc limit 1`;
+  if (!last) return getRecurring(id);
+  await sql.begin(async (tx) => {
+    await tx`update fin_recurring set next_date = ${last.due_date},
+      installments_left = case when installments_left is null then null else installments_left + 1 end,
+      active = true, updated_at = now() where id = ${id}`;
+    if (last.tx_id) await tx`update fin_transactions set recurring_id = null where id = ${last.tx_id}`;
+    await tx`delete from fin_recurring_paid where id = ${last.id}`;
+  });
   return getRecurring(id);
 }
 
@@ -610,7 +642,7 @@ async function linkRecurring(sql: postgres.Sql, txId: string): Promise<boolean> 
     order by abs(next_date - ${tx.occurred_on}::date) limit 1`;
   if (!r) return false;
   await sql`update fin_transactions set recurring_id = ${r.id} where id = ${txId}`;
-  await advanceRecurring(sql, r.id);
+  await advanceRecurring(sql, r.id, txId);
   return true;
 }
 
@@ -709,14 +741,18 @@ export async function getPlans(months: string[], today: string): Promise<FinPlan
       where l.month >= ${from} and l.month < ${to}
       order by l.due_date nulls last, lower(l.title)`,
     listRecurring(),
-    sql<{ id: string; title: string; amount: number; date: string; category: string | null }[]>`
-      select t.recurring_id as id, rc.title, t.amount::int as amount, t.occurred_on::text as date,
-        case when p.id is null then c.name else p.name || ' / ' || c.name end as category
-      from fin_transactions t
-      join fin_recurring rc on rc.id = t.recurring_id
+    // Сплачені періоди; last — найсвіжіший сплачений цього платежу (лише його можна скасувати).
+    sql<{ id: string; title: string; amount: number; date: string; category: string | null; last: boolean }[]>`
+      select x.recurring_id as id, rc.title, coalesce(t.amount, rc.amount)::int as amount, x.due_date::text as date,
+        case when p.id is null then c.name else p.name || ' / ' || c.name end as category,
+        x.id = (select y.id from fin_recurring_paid y where y.recurring_id = x.recurring_id
+                order by y.due_date desc, y.created_at desc limit 1) as last
+      from fin_recurring_paid x
+      join fin_recurring rc on rc.id = x.recurring_id
+      left join fin_transactions t on t.id = x.tx_id
       left join fin_categories c on c.id = rc.category_id
       left join fin_categories p on p.id = c.parent_id
-      where t.occurred_on >= ${from} and t.occurred_on < ${to} and t.kind = 'expense'`,
+      where x.due_date >= ${from} and x.due_date < ${to}`,
   ]);
   return ranges.map((r) => {
     const isCurrent = today >= r.start && today < r.end;
@@ -731,6 +767,7 @@ export async function getPlans(months: string[], today: string): Promise<FinPlan
         category: l.category,
         paid: l.paid,
         overdue: !l.paid && Boolean(l.due_date && l.due_date < today),
+        toggle: true,
       }));
     for (const rc of recurring.filter((x) => x.active)) {
       let left = rc.installments_left;
@@ -738,13 +775,14 @@ export async function getPlans(months: string[], today: string): Promise<FinPlan
         const d = addMonths(rc.next_date, rc.every_months * k);
         if (d >= r.end) break;
         if (d >= r.start || isCurrent) {
-          items.push({ source: "recurring", id: rc.id, title: rc.title, amount: rc.amount, date: d, category: rc.category, paid: false, overdue: d < today });
+          // Сплаченим можна позначити лише найближчий період (k = 0) — інші зсуваються за ним.
+          items.push({ source: "recurring", id: rc.id, title: rc.title, amount: rc.amount, date: d, category: rc.category, paid: false, overdue: d < today, toggle: k === 0 });
         }
         if (left !== null) left--;
       }
     }
     for (const x of paidRec.filter((x) => x.date >= r.start && x.date < r.end)) {
-      items.push({ source: "recurring", id: x.id, title: x.title, amount: x.amount, date: x.date, category: x.category, paid: true, overdue: false });
+      items.push({ source: "recurring", id: x.id, title: x.title, amount: x.amount, date: x.date, category: x.category, paid: true, overdue: false, toggle: x.last });
     }
     items.sort((a, b) => Number(a.paid) - Number(b.paid) || (a.date ?? "9999").localeCompare(b.date ?? "9999") || a.title.localeCompare(b.title));
     const total = (paid: boolean) => items.filter((x) => x.paid === paid).reduce((s, x) => s + x.amount, 0);
@@ -785,22 +823,23 @@ export type FinMonthSummary = {
   needs_review: number;
 };
 
-export async function getMonthSummary(month: string, today: string): Promise<FinMonthSummary> {
+export async function getMonthSummary(month: string, today: string, basis: FinBasis = "events"): Promise<FinMonthSummary> {
   const sql = db();
   const cur = monthRange(month);
   const prev = monthRange(shiftMonth(month, -1));
 
   // Витрати за категоріями: повернення (refund) віднімаються від своєї категорії.
   const spentBy = (r: { start: string; end: string }) => sql<{ category_id: string | null; refund_only: boolean; total: string }[]>`
-    select category_id, bool_and(kind = 'refund') and category_id is null as refund_only,
-      sum(case when kind = 'refund' then -amount else amount end)::text as total
-    from fin_transactions
-    where occurred_on >= ${r.start} and occurred_on < ${r.end} and kind in ('expense', 'refund')
-    group by category_id, (kind = 'refund' and category_id is null)`;
+    select t.category_id, bool_and(t.kind = 'refund') and t.category_id is null as refund_only,
+      sum(case when t.kind = 'refund' then -t.amount else t.amount end)::text as total
+    from fin_transactions t left join fin_tags g on g.id = t.tag_id
+    where ${txMonthDate(sql, basis)} >= ${r.start} and ${txMonthDate(sql, basis)} < ${r.end} and t.kind in ('expense', 'refund')
+    group by t.category_id, (t.kind = 'refund' and t.category_id is null)`;
   const [totals, rows, prevRows, cats, recurring, [counts]] = await Promise.all([
     sql<{ kind: string; partner: boolean; total: string }[]>`
-      select kind, from_partner as partner, sum(amount)::text as total from fin_transactions
-      where occurred_on >= ${cur.start} and occurred_on < ${cur.end} and kind in ('expense', 'refund', 'income')
+      select t.kind, t.from_partner as partner, sum(t.amount)::text as total
+      from fin_transactions t left join fin_tags g on g.id = t.tag_id
+      where ${txMonthDate(sql, basis)} >= ${cur.start} and ${txMonthDate(sql, basis)} < ${cur.end} and t.kind in ('expense', 'refund', 'income')
       group by 1, 2`,
     spentBy(cur),
     spentBy(prev),
