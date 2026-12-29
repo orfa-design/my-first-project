@@ -7,7 +7,9 @@ import { requireSession } from "@/lib/auth";
 import {
   applyRules,
   createCategory,
+  createPlanned,
   createRecurring,
+  deletePlanned,
   createTag,
   createTransaction,
   deleteCategory,
@@ -15,6 +17,7 @@ import {
   deleteTag,
   deleteTransaction,
   FinRefError,
+  markPlannedPaid,
   markRecurringPaid,
   moveCategory,
   refundTargets,
@@ -26,7 +29,7 @@ import {
   updateTransaction,
 } from "@/lib/data/finance";
 import type { FormState } from "@/lib/form";
-import { finCategoryInput, finRecurringInput, finTagInput, finTagPatch, finTxInput, finTxPatch, firstIssue } from "@/lib/schemas";
+import { finCategoryInput, finPlannedInput, finRecurringInput, finTagInput, finTagPatch, finTxInput, finTxPatch, firstIssue } from "@/lib/schemas";
 
 const str = (formData: FormData, key: string) => {
   const v = formData.get(key);
@@ -225,5 +228,36 @@ export async function deleteTagAction(id: string): Promise<void> {
 export async function markTagAction(id: string): Promise<void> {
   await requireSession();
   await tagTransactions(id);
+  refresh();
+}
+
+// «Заплановано».
+
+export async function addPlanAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const parsed = finPlannedInput.safeParse({
+    title: str(formData, "title"),
+    amount: str(formData, "amount"),
+    month: str(formData, "month") || null,
+    due_date: str(formData, "due_date"),
+    category: str(formData, "category"),
+    match: str(formData, "match"),
+    note: str(formData, "note"),
+  });
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return guarded(async () => {
+    await createPlanned(parsed.data);
+  });
+}
+
+export async function planPaidAction(id: string, paid: boolean): Promise<void> {
+  await requireSession();
+  await markPlannedPaid(id, paid);
+  refresh();
+}
+
+export async function deletePlanAction(id: string): Promise<void> {
+  await requireSession();
+  await deletePlanned(id);
   refresh();
 }

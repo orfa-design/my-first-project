@@ -170,3 +170,15 @@
 .fn-pos { margin-top: 10px; }
 .fn-pos b.plus { color: var(--lime); }
 .fn-pos b.minus { color: var(--coral); }
+
+/* «Заплановано» */
+.fn-plan-m { margin-bottom: 4px; }
+.fn-plan-m > summary { list-style: none; cursor: pointer; }
+.fn-plan-m > summary::-webkit-details-marker { display: none; }
+.fn-plan-m > summary b::after { content: " ▾"; font-size: 11px; color: var(--dim); }
+.fn-plan-m[open] > summary b::after { content: " ▴"; }
+.fn-plan-m > ul { padding-left: 8px; }
+.fn-plan-paid .n, .fn-plan-paid b { color: var(--dim); text-decoration: line-through; }
+.fn-plan-acts { padding: 8px 0 12px 48px; }
+.fn-plan-add > summary { list-style: none; cursor: pointer; display: inline-block; margin-top: 10px; font-size: 13px; color: var(--lime); }
+.fn-plan-add > summary::-webkit-details-marker { display: none; }

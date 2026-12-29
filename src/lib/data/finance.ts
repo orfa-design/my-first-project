@@ -4,6 +4,8 @@ import { addDays, daysBetween } from "../dates";
 import { isUuid } from "../ids";
 import type {
   FinCategoryInput,
+  FinPlannedInput,
+  FinPlannedPatch,
   FinRecurringInput,
   FinRecurringPatch,
   FinRuleInput,
@@ -12,7 +14,7 @@ import type {
   FinTagPatch,
   FinTxPatch,
 } from "../schemas";
-import type { FinAccount, FinCategory, FinKind, FinRecurring, FinRule, FinTag, FinTransaction } from "../types";
+import type { FinAccount, FinCategory, FinKind, FinPlan, FinPlanItem, FinPlanned, FinRecurring, FinRule, FinTag, FinTransaction } from "../types";
 
 // Фінанси (docs/FINANCE.md): операції, категорії у два рівні, правила, регулярні платежі, огляд місяця.
 // Усі суми — у копійках.
@@ -383,7 +385,9 @@ export async function createTransaction(input: FinTxInput, opts: { force?: boole
     if (guess) Object.assign(row, { refund_of: guess.id, category_id: guess.category_id ?? row.category_id ?? null, needs_review: true });
   }
   const [{ id }] = await sql<{ id: string }[]>`insert into fin_transactions ${sql(row)} returning id`;
-  if (!input.recurring_id && row.kind === "expense") await linkRecurring(sql, id);
+  if (!input.recurring_id && row.kind === "expense") {
+    if (!(await linkRecurring(sql, id))) await linkPlanned(sql, id);
+  }
   else if (input.recurring_id) await advanceRecurring(sql, input.recurring_id);
   return { created: (await getTransaction(id))! };
 }
@@ -595,18 +599,157 @@ export async function markRecurringPaid(id: string, txId?: string): Promise<FinR
 }
 
 /** Нова витрата схожа на регулярний платіж (текст match в описі, дата поруч) — прив'язати й зсунути дату. */
-async function linkRecurring(sql: postgres.Sql, txId: string) {
+async function linkRecurring(sql: postgres.Sql, txId: string): Promise<boolean> {
   const [tx] = await sql<{ description: string; occurred_on: string }[]>`
     select description, occurred_on from fin_transactions where id = ${txId}`;
-  if (!tx?.description) return;
+  if (!tx?.description) return false;
   const [r] = await sql<{ id: string }[]>`
     select id from fin_recurring
     where active and match is not null and position(match in lower(${tx.description})) > 0
       and next_date between ${addDays(tx.occurred_on, -12)} and ${addDays(tx.occurred_on, 12)}
     order by abs(next_date - ${tx.occurred_on}::date) limit 1`;
-  if (!r) return;
+  if (!r) return false;
   await sql`update fin_transactions set recurring_id = ${r.id} where id = ${txId}`;
   await advanceRecurring(sql, r.id);
+  return true;
+}
+
+// ───────────── «Заплановано»: разові майбутні витрати
+
+const planColumns = (sql: postgres.Sql) => sql`
+  l.id, l.title, l.amount::int as amount, to_char(l.month, 'YYYY-MM') as month, l.due_date::text as due_date, l.category_id,
+  case when p.id is null then c.name else p.name || ' / ' || c.name end as category,
+  l.match, l.note, l.paid, l.tx_id`;
+
+const planFrom = (sql: postgres.Sql) => sql`
+  fin_planned l
+  left join fin_categories c on c.id = l.category_id
+  left join fin_categories p on p.id = c.parent_id`;
+
+export async function listPlanned(month?: string): Promise<FinPlanned[]> {
+  const sql = db();
+  return sql<FinPlanned[]>`
+    select ${planColumns(sql)} from ${planFrom(sql)}
+    ${month ? sql`where l.month = ${`${month}-01`}` : sql``}
+    order by l.month, l.paid, l.due_date nulls last, lower(l.title)`;
+}
+
+export async function getPlanned(id: string): Promise<FinPlanned | null> {
+  const sql = db();
+  const [row] = await sql<FinPlanned[]>`select ${planColumns(sql)} from ${planFrom(sql)} where l.id = ${id}`;
+  return row ?? null;
+}
+
+async function plannedRow(input: FinPlannedPatch) {
+  const { category, month, ...rest } = input;
+  const row: Record<string, unknown> = { ...rest };
+  if (category !== undefined) row.category_id = category ? (await resolveCategory(category, "expense")).id : null;
+  // Місяць — із дати, якщо її задано; інакше — як передали.
+  const m = input.due_date ? input.due_date.slice(0, 7) : month;
+  if (m) row.month = `${m}-01`;
+  return row;
+}
+
+export async function createPlanned(input: FinPlannedInput): Promise<FinPlanned> {
+  const sql = db();
+  const [{ id }] = await sql<{ id: string }[]>`insert into fin_planned ${sql(await plannedRow(input))} returning id`;
+  return (await getPlanned(id))!;
+}
+
+export async function updatePlanned(id: string, patch: FinPlannedPatch): Promise<FinPlanned | null> {
+  const sql = db();
+  const row = await plannedRow(patch);
+  if (patch.paid === false) row.tx_id = null;
+  if (Object.keys(row).length) await sql`update fin_planned set ${sql(row)}, updated_at = now() where id = ${id}`;
+  return getPlanned(id);
+}
+
+export async function deletePlanned(id: string): Promise<void> {
+  await db()`delete from fin_planned where id = ${id}`;
+}
+
+/** Позначити сплаченим (txId — операція, якою сплачено) або повернути в заплановане (paid = false). */
+export async function markPlannedPaid(id: string, paid = true, txId?: string): Promise<FinPlanned | null> {
+  await db()`update fin_planned set paid = ${paid}, tx_id = ${paid ? (txId ?? null) : null}, updated_at = now() where id = ${id}`;
+  return getPlanned(id);
+}
+
+/** Нова витрата схожа на запланований пункт (текст match в описі, той самий місяць або дата поруч) — позначити сплаченим. */
+async function linkPlanned(sql: postgres.Sql, txId: string) {
+  const [tx] = await sql<{ description: string; occurred_on: string }[]>`
+    select description, occurred_on from fin_transactions where id = ${txId}`;
+  if (!tx?.description) return;
+  const month = `${tx.occurred_on.slice(0, 7)}-01`;
+  const [l] = await sql<{ id: string }[]>`
+    select id from fin_planned
+    where not paid and match is not null and position(match in lower(${tx.description})) > 0
+      and (month = ${month} or due_date between ${addDays(tx.occurred_on, -12)} and ${addDays(tx.occurred_on, 12)})
+    order by abs(coalesce(due_date, month) - ${tx.occurred_on}::date) limit 1`;
+  if (l) await sql`update fin_planned set paid = true, tx_id = ${txId}, updated_at = now() where id = ${l.id}`;
+}
+
+/** Що заплановано на місяць (див. getPlans). */
+export async function getPlan(month: string, today: string): Promise<FinPlan> {
+  return (await getPlans([month], today))[0];
+}
+
+/**
+ * Що заплановано на кожен із місяців (йдуть поспіль): разові пункти й регулярні платежі, що на нього
+ * випадають (у поточному місяці — і прострочені). Сплачені регулярні — операції місяця з прив'язкою.
+ * Три запити на всі місяці разом — огляд і так робить багато запитів одночасно.
+ */
+export async function getPlans(months: string[], today: string): Promise<FinPlan[]> {
+  const sql = db();
+  const ranges = months.map((m) => ({ month: m, ...monthRange(m) }));
+  const from = ranges[0].start;
+  const to = ranges[ranges.length - 1].end;
+  const [planned, recurring, paidRec] = await Promise.all([
+    sql<FinPlanned[]>`
+      select ${planColumns(sql)} from ${planFrom(sql)}
+      where l.month >= ${from} and l.month < ${to}
+      order by l.due_date nulls last, lower(l.title)`,
+    listRecurring(),
+    sql<{ id: string; title: string; amount: number; date: string; category: string | null }[]>`
+      select t.recurring_id as id, rc.title, t.amount::int as amount, t.occurred_on::text as date,
+        case when p.id is null then c.name else p.name || ' / ' || c.name end as category
+      from fin_transactions t
+      join fin_recurring rc on rc.id = t.recurring_id
+      left join fin_categories c on c.id = rc.category_id
+      left join fin_categories p on p.id = c.parent_id
+      where t.occurred_on >= ${from} and t.occurred_on < ${to} and t.kind = 'expense'`,
+  ]);
+  return ranges.map((r) => {
+    const isCurrent = today >= r.start && today < r.end;
+    const items: FinPlanItem[] = planned
+      .filter((l) => l.month === r.month)
+      .map((l) => ({
+        source: "planned",
+        id: l.id,
+        title: l.title,
+        amount: l.amount,
+        date: l.due_date,
+        category: l.category,
+        paid: l.paid,
+        overdue: !l.paid && Boolean(l.due_date && l.due_date < today),
+      }));
+    for (const rc of recurring.filter((x) => x.active)) {
+      let left = rc.installments_left;
+      for (let k = 0; left === null || left > 0; k++) {
+        const d = addMonths(rc.next_date, rc.every_months * k);
+        if (d >= r.end) break;
+        if (d >= r.start || isCurrent) {
+          items.push({ source: "recurring", id: rc.id, title: rc.title, amount: rc.amount, date: d, category: rc.category, paid: false, overdue: d < today });
+        }
+        if (left !== null) left--;
+      }
+    }
+    for (const x of paidRec.filter((x) => x.date >= r.start && x.date < r.end)) {
+      items.push({ source: "recurring", id: x.id, title: x.title, amount: x.amount, date: x.date, category: x.category, paid: true, overdue: false });
+    }
+    items.sort((a, b) => Number(a.paid) - Number(b.paid) || (a.date ?? "9999").localeCompare(b.date ?? "9999") || a.title.localeCompare(b.title));
+    const total = (paid: boolean) => items.filter((x) => x.paid === paid).reduce((s, x) => s + x.amount, 0);
+    return { month: r.month, items, left: total(false), paid: total(true) };
+  });
 }
 
 // ───────────── Огляд місяця

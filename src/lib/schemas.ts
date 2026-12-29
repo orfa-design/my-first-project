@@ -377,3 +377,21 @@ export const finRecurringInput = finRecurringFields.extend({
 export const finRecurringPatch = finRecurringFields.partial();
 export type FinRecurringInput = z.infer<typeof finRecurringInput>;
 export type FinRecurringPatch = z.infer<typeof finRecurringPatch>;
+
+/** «Заплановано»: разова майбутня витрата. Місяць (РРРР-ММ) або дата — що відомо; з датою місяць береться з неї. */
+const finPlannedFields = z.object({
+  title: z.string().trim().min(1, "Вкажіть назву"),
+  amount: money,
+  month: z.string().trim().regex(/^\d{4}-\d{2}$/, "Місяць має бути у форматі РРРР-ММ").nullish(),
+  due_date: optionalDate,
+  category: optionalText,
+  match: optionalText.transform((v) => (v ? v.toLowerCase() : v)),
+  note: optionalText,
+  paid: z.boolean(),
+});
+export const finPlannedInput = finPlannedFields
+  .extend({ paid: finPlannedFields.shape.paid.default(false) })
+  .refine((v) => v.month || v.due_date, { message: "Вкажіть місяць (РРРР-ММ) або дату", path: ["month"] });
+export const finPlannedPatch = finPlannedFields.partial();
+export type FinPlannedInput = z.infer<typeof finPlannedInput>;
+export type FinPlannedPatch = z.infer<typeof finPlannedPatch>;
