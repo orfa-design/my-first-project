@@ -16,7 +16,10 @@ export type MonoItem = {
   description: string;
   mcc?: number;
   hold?: boolean;
+  /** Сума в валюті рахунку (копійки гривні — рахунки в нас лише гривневі). */
   amount: number;
+  /** Сума й валюта самої покупки (за кордоном — євро тощо). */
+  operationAmount?: number;
   currencyCode: number;
   comment?: string;
 };
@@ -107,6 +110,16 @@ function kyivDateTime(unix: number): { date: string; time: string } {
 
 export type SaveResult = "added" | "linked" | "skipped";
 
+const CURRENCY: Record<number, string> = { 978: "€", 840: "$", 826: "£", 985: "zł", 203: "Kč", 348: "Ft", 946: "lei", 756: "CHF" };
+
+/** Покупка в іншій валюті — сума в ній для нотатки («23,50 €»). */
+function foreignAmount(item: MonoItem): string | null {
+  if (item.currencyCode === UAH || !item.operationAmount) return null;
+  const n = (Math.abs(item.operationAmount) / 100).toFixed(2).replace(".", ",");
+  const cur = CURRENCY[item.currencyCode];
+  return cur ? `${n} ${cur}` : `${n} (валюта ${item.currencyCode})`;
+}
+
 /**
  * Зберегти операцію Monobank. Уже є з тим самим id — пропуск. Є така сама, внесена зі скріна
  * (той день, сума, рахунок, без id банку), — їй додається id банку замість нової операції.
@@ -114,7 +127,9 @@ export type SaveResult = "added" | "linked" | "skipped";
 export async function saveMonoItem(accountExternalId: string, item: MonoItem): Promise<SaveResult> {
   const sql = db();
   const [account] = await sql<{ id: string; name: string }[]>`select id, name from fin_accounts where external_id = ${accountExternalId}`;
-  if (!account || item.currencyCode !== UAH || item.amount === 0) return "skipped";
+  // currencyCode — валюта покупки, не рахунку: покупку в євро банк присилає з сумою в гривнях (amount).
+  // Валютні рахунки не прив'язуємо (див. monoConnect), тож тут рахунок завжди гривневий.
+  if (!account || item.amount === 0) return "skipped";
   const [known] = await sql<{ id: string }[]>`select id from fin_transactions where external_id = ${item.id}`;
   if (known) return "skipped";
 
@@ -139,7 +154,7 @@ export async function saveMonoItem(accountExternalId: string, item: MonoItem): P
       account: account.name,
       description: item.description.replace(/\s+/g, " ").trim(),
       mcc: item.mcc ?? null,
-      note: item.comment?.trim() || null,
+      note: [item.comment?.trim(), foreignAmount(item)].filter(Boolean).join(" · ") || null,
       source: "mono",
       external_id: item.id,
       from_partner: false,
