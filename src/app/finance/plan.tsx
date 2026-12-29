@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { uah } from "@/lib/money";
 import type { FinCategory, FinPlan, FinPlanItem } from "@/lib/types";
-import { ActionForm, DeleteButton } from "./action-form";
-import { addPlanAction, deletePlanAction, planPaidAction } from "./actions";
+import { ActionForm } from "./action-form";
+import { addPlanAction, deletePlanAction, paidRecurringAction, planPaidAction, unpaidRecurringAction } from "./actions";
+import { PlanRow } from "./plan-row";
 import { CategorySelect } from "./fields";
 
 // «Заплановано»: згорнутий підсумок місяця, під ним — разові пункти й регулярні платежі.
@@ -101,7 +101,7 @@ function PlanMonth({ plan, current, open: expanded }: { plan: FinPlan; current: 
       ) : (
         <ul>
           {[...open, ...paid].map((x) => (
-            <PlanRow key={`${x.source}-${x.id}-${x.date ?? ""}-${x.paid}`} item={x} />
+            <PlanItemRow key={`${x.source}-${x.id}-${x.date ?? ""}-${x.paid}`} item={x} />
           ))}
         </ul>
       )}
@@ -109,7 +109,7 @@ function PlanMonth({ plan, current, open: expanded }: { plan: FinPlan; current: 
   );
 }
 
-function PlanRow({ item: x }: { item: FinPlanItem }) {
+function PlanItemRow({ item: x }: { item: FinPlanItem }) {
   const [, m, d] = x.date ? x.date.split("-").map(Number) : [];
   const sub = [x.overdue ? "мав бути сплачений" : null, x.category, x.source === "recurring" ? "регулярний" : null].filter(Boolean);
   const row = (
@@ -125,21 +125,15 @@ function PlanRow({ item: x }: { item: FinPlanItem }) {
       <b>{uah(x.amount)}</b>
     </>
   );
-  return (
-    <li className={x.paid ? "fn-plan-paid" : undefined}>
-      {x.source === "recurring" ? (
-        <Link href="/finance/recurring" className="fn-row">{row}</Link>
-      ) : (
-        <details className="fn-tx">
-          <summary className="fn-row">{row}</summary>
-          <div className="fn-actions fn-plan-acts">
-            <form action={planPaidAction.bind(null, x.id, !x.paid)}>
-              <button className="fn-btn">{x.paid ? "Ще не сплачено" : "✓ Сплачено"}</button>
-            </form>
-            <DeleteButton action={deletePlanAction.bind(null, x.id)} message={`Видалити «${x.title}» із запланованого?`} />
-          </div>
-        </details>
-      )}
-    </li>
+  return x.source === "recurring" ? (
+    <PlanRow item={x} row={row} onPaid={paidRecurringAction.bind(null, x.id)} onUnpaid={unpaidRecurringAction.bind(null, x.id)} />
+  ) : (
+    <PlanRow
+      item={x}
+      row={row}
+      onPaid={planPaidAction.bind(null, x.id, true)}
+      onUnpaid={planPaidAction.bind(null, x.id, false)}
+      onDelete={deletePlanAction.bind(null, x.id)}
+    />
   );
 }

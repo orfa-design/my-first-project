@@ -19,6 +19,7 @@ import {
   FinRefError,
   markPlannedPaid,
   markRecurringPaid,
+  undoRecurringPaid,
   moveCategory,
   refundTargets,
   renameCategory,
@@ -53,6 +54,13 @@ export async function setViewAction(formData: FormData): Promise<void> {
   await requireSession();
   const view = formData.get("view") === "list" ? "list" : "groups";
   (await cookies()).set("fn_view", view, { path: "/finance", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
+}
+
+/** Як рахувати місяць: «events» — за подіями (типово), «card» — за датою списання. Cookie на рік. */
+export async function setBasisAction(formData: FormData): Promise<void> {
+  await requireSession();
+  const basis = formData.get("basis") === "card" ? "card" : "events";
+  (await cookies()).set("fn_basis", basis, { path: "/finance", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
 }
 
 /** Операція з форми «+» (готівка чи будь-що вручну). */
@@ -97,6 +105,7 @@ export async function updateTxAction(id: string, _prev: FormState, formData: For
     // Нову прив'язку без своєї мітки — мітку бере з витрати.
     ...(formData.has("tag") && !(relinked && refundOf && !str(formData, "tag")) ? { tag: str(formData, "tag") } : {}),
     needs_review: false,
+    ...(formData.has("budget_month") ? { budget_month: str(formData, "budget_month") } : {}),
     ...(linkField ? { refund_of: refundOf } : {}),
   });
   if (!parsed.success) return { error: firstIssue(parsed.error) };
@@ -157,6 +166,12 @@ export async function deleteRecurringAction(id: string): Promise<void> {
 export async function paidRecurringAction(id: string): Promise<void> {
   await requireSession();
   await markRecurringPaid(id);
+  refresh();
+}
+
+export async function unpaidRecurringAction(id: string): Promise<void> {
+  await requireSession();
+  await undoRecurringPaid(id);
   refresh();
 }
 

@@ -105,6 +105,18 @@ export function TxCategories({ categories, tags = [], children }: { categories: 
   );
 }
 
+const MONTHS_OF = ["січень", "лютий", "березень", "квітень", "травень", "червень", "липень", "серпень", "вересень", "жовтень", "листопад", "грудень"];
+function monthLabel(m: string): string {
+  return `${MONTHS_OF[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+}
+
+/** Місяць «за подіями», якщо він не той, що місяць списання (витрати й повернення). */
+function budgetElsewhere(tx: FinTransaction): string | null {
+  if (tx.kind !== "expense" && tx.kind !== "refund") return null;
+  const m = tx.budget_month ?? tx.tag_month;
+  return m && m !== tx.occurred_on.slice(0, 7) ? m : null;
+}
+
 /** Рядок операції. Форма редагування з'являється лише відкритою — так сторінка з сотнями операцій лишається легкою. */
 function TxRow({ tx, pattern }: { tx: FinTransaction; pattern: string }) {
   const [open, setOpen] = useState(false);
@@ -117,6 +129,7 @@ function TxRow({ tx, pattern }: { tx: FinTransaction; pattern: string }) {
     tx.from_partner ? "від чоловіка" : null,
     tx.kind === "refund" && tx.refund_of ? "за витрату" : null,
     tx.kind === "expense" && tx.refunded > 0 ? `повернули ${uah(tx.refunded, { exact: true })} → твоя частка ${uah(tx.amount - tx.refunded, { exact: true })}` : null,
+    budgetElsewhere(tx) ? `у бюджеті: ${monthLabel(budgetElsewhere(tx)!)}` : null,
     tx.account,
     tx.occurred_time,
   ].filter(Boolean);
@@ -185,6 +198,16 @@ function TxEdit({ tx, pattern, needsCategory, onCancel }: {
               <input name="note" defaultValue={tx.note ?? ""} />
             </label>
             <TagField value={tx.tag} tags={tags} />
+            {(tx.kind === "expense" || tx.kind === "refund") && (
+              <label>
+                Віднести до місяця
+                <input type="month" name="budget_month" defaultValue={tx.budget_month ?? ""} />
+                <small className="fn-hint">
+                  Для огляду «За подіями»: напр. квитки, куплені зараз на поїздку в березні.
+                  {tx.tag_month && !tx.budget_month ? ` Зараз — ${monthLabel(tx.tag_month)}, за міткою.` : " Порожньо — як за міткою з датами чи за датою операції."}
+                </small>
+              </label>
+            )}
             {(tx.kind === "transfer" || tx.kind === "expense" || tx.kind === "income") && (
               <label>
                 Інвестиції

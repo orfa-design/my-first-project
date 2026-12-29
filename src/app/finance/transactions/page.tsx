@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { listAccounts, listCategories, listTransactions, shiftMonth } from "@/lib/data/finance";
@@ -52,7 +53,7 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
   const browseGroup = Boolean(categoryId && !allTime && !kind);
   const [txs, categories, accounts] = await Promise.all([
     browseGroup
-      ? listTransactions({ month, categoryFamilyOf: categoryId })
+      ? listTransactions({ month, categoryFamilyOf: categoryId, basis: (await cookies()).get("fn_basis")?.value === "card" ? "card" : "events" })
       : listTransactions({ month: allTime ? undefined : month, q, uncategorized, needsReview: review, invest, categoryId, kind }),
     listCategories(),
     listAccounts(),

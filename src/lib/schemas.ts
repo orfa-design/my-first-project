@@ -301,6 +301,13 @@ const finTxFields = z.object({
   source: z.enum(FIN_SOURCES),
   external_id: optionalText,
   recurring_id: optionalId,
+  /** «За подіями»: до якого місяця бюджету віднести (РРРР-ММ); "" чи null — як за міткою або датою. */
+  budget_month: z
+    .string()
+    .trim()
+    .transform((v) => (v === "" ? null : v))
+    .pipe(z.string().regex(/^\d{4}-\d{2}$/, "Місяць має бути у форматі РРРР-ММ").transform((v) => `${v}-01`).nullable())
+    .nullish(),
   needs_review: z.boolean(),
   /** Повернення: id витрати, за яку повернули. */
   refund_of: optionalId,

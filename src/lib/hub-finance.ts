@@ -36,6 +36,7 @@ import {
   listTags,
   listTransactions,
   markRecurringPaid,
+  undoRecurringPaid,
   mergeCategory,
   moveCategory,
   renameCategory,
@@ -60,7 +61,8 @@ import type { FinKind } from "./types";
 const HELP = `Фінанси. Використання: npm run hub -- fin <команда>
 Суми — у гривнях (123.45); у базі — копійки. Дати — РРРР-ММ-ДД за київським часом.
 
-  summary [РРРР-ММ]                       Огляд місяця: витрати, доходи, групи категорій, темп, найближчі платежі
+  summary [РРРР-ММ] [--card]              Огляд місяця «за подіями» (квитки на березневу поїздку — у березні: місяць
+                                          мітки з датами або budget_month операції); --card — за датою списання
   accounts                                Рахунки (Mono Чорна, Mono Біла, ПриватБанк, Готівка…)
 
   tx list [--month РРРР-ММ] [--category <категорія>] [--kind ${FIN_KINDS.join("|")}]
@@ -75,6 +77,8 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
                                           у пакеті, тож повторний імпорт тієї самої виписки нічого не дублює.
                                           Виписка Привату (.xlsx): python3 -I scripts/privat-xlsx.py файл.xlsx
   tx get <id> | tx update <id> '<json>' | tx delete <id>
+                                          «За подіями» в інший місяць: tx update <id> '{"budget_month": "2027-03"}'
+                                          ("" — як за міткою чи датою). tx list --month за датою списання; --events — як на огляді
                                           Повернення за конкретну витрату: '{"refund_of": "<id витрати>"}' — бере її категорію
                                           Мітка: '{"tag": "✈️ Мадейра"}' (нова назва — створиться), '{"tag": null}' — зняти
   refunds link [--redo]                   Прив'язати ще не прив'язані повернення до витрат (здогадка, позначає «перевірити»);
@@ -126,6 +130,7 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
                                           за яким операція сама позначає платіж сплаченим), note, active
   recurring update <id> '<json>' | recurring delete <id>
   recurring paid <id> [<id операції>]     Позначити сплаченим: наступна дата зсувається
+  recurring unpaid <id>                   Скасувати останню позначку «сплачено»
 
   Monobank (потрібен MONO_TOKEN у змінних середовища сайту):
   mono accounts                           Картки в банку і до яких рахунків сайту прив'язані (без номерів карток)
@@ -172,7 +177,7 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
       return HELP;
 
     case "summary":
-      return getMonthSummary(month(action), todayKyiv());
+      return getMonthSummary(month(action), todayKyiv(), flags.card ? "card" : "events");
 
     case "accounts":
       return listAccounts();
@@ -188,6 +193,8 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
           if (kind && !FIN_KINDS.includes(kind as FinKind)) throw new HubError(`kind: ${FIN_KINDS.join(" | ")}`);
           return listTransactions({
             month: flag(flags, "month") ? month(flag(flags, "month")) : undefined,
+            // Списки — за датою списання (як у банку); --events — як на огляді «За подіями».
+            basis: flags.events ? "events" : "card",
             categoryId: category ? (await resolveCategory(category)).id : undefined,
             kind: kind as FinKind | undefined,
             q: flag(flags, "q"),
@@ -405,6 +412,8 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
           return { deleted: a1 };
         case "paid":
           return orNotFound(await markRecurringPaid(need(a1, "id"), a2), "Регулярний платіж");
+        case "unpaid":
+          return orNotFound(await undoRecurringPaid(need(a1, "id")), "Регулярний платіж");
       }
       break;
   }
