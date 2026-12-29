@@ -305,6 +305,18 @@ export type FinPlan = {
   paid: number;
 };
 
+/** Ліміт місяця з підрахунком: витрачено (витрати мінус повернення) у його категоріях. */
+export type FinLimit = {
+  id: string;
+  month: string;
+  title: string;
+  amount: number;
+  category_ids: string[];
+  /** Назви категорій («Краса», «Одяг / Взуття»). */
+  categories: string[];
+  spent: number;
+};
+
 export type FinRecurring = {
   id: string;
   title: string;

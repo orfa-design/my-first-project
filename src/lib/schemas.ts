@@ -402,3 +402,15 @@ export const finPlannedInput = finPlannedFields
 export const finPlannedPatch = finPlannedFields.partial();
 export type FinPlannedInput = z.infer<typeof finPlannedInput>;
 export type FinPlannedPatch = z.infer<typeof finPlannedPatch>;
+
+/** Ліміт на місяць: назва, сума, категорії (групи — разом із підкатегоріями). */
+const finLimitFields = z.object({
+  month: z.string().trim().regex(/^\d{4}-\d{2}$/, "Місяць має бути у форматі РРРР-ММ"),
+  title: z.string().trim().min(1, "Вкажіть назву").max(80),
+  amount: money,
+  categories: z.array(z.string().trim().min(1)).min(1, "Оберіть хоча б одну категорію"),
+});
+export const finLimitInput = finLimitFields;
+export const finLimitPatch = finLimitFields.omit({ month: true }).partial();
+export type FinLimitInput = z.infer<typeof finLimitInput>;
+export type FinLimitPatch = z.infer<typeof finLimitPatch>;

@@ -7,7 +7,11 @@ import { requireSession } from "@/lib/auth";
 import {
   applyRules,
   createCategory,
+  copyLimits,
+  createLimit,
   createPlanned,
+  deleteLimit,
+  updateLimit,
   createRecurring,
   deletePlanned,
   createTag,
@@ -30,7 +34,7 @@ import {
   updateTransaction,
 } from "@/lib/data/finance";
 import type { FormState } from "@/lib/form";
-import { finCategoryInput, finPlannedInput, finRecurringInput, finTagInput, finTagPatch, finTxInput, finTxPatch, firstIssue } from "@/lib/schemas";
+import { finCategoryInput, finLimitInput, finLimitPatch, finPlannedInput, finRecurringInput, finTagInput, finTagPatch, finTxInput, finTxPatch, firstIssue } from "@/lib/schemas";
 
 const str = (formData: FormData, key: string) => {
   const v = formData.get(key);
@@ -275,4 +279,44 @@ export async function deletePlanAction(id: string): Promise<void> {
   await requireSession();
   await deletePlanned(id);
   refresh();
+}
+
+// Ліміти.
+
+export async function addLimitAction(month: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const parsed = finLimitInput.safeParse({
+    month,
+    title: str(formData, "title"),
+    amount: str(formData, "amount"),
+    categories: formData.getAll("category").filter((v): v is string => typeof v === "string" && v !== ""),
+  });
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return guarded(async () => {
+    await createLimit(parsed.data);
+  });
+}
+
+export async function editLimitAction(id: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const parsed = finLimitPatch.safeParse({ amount: str(formData, "amount") });
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return guarded(async () => {
+    await updateLimit(id, parsed.data);
+  });
+}
+
+export async function deleteLimitAction(id: string): Promise<void> {
+  await requireSession();
+  await deleteLimit(id);
+  refresh();
+}
+
+export async function copyLimitsAction(to: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const from = str(formData, "from");
+  if (!/^\d{4}-\d{2}$/.test(from)) return { error: "Оберіть місяць, з якого копіювати" };
+  return guarded(async () => {
+    await copyLimits(from, to);
+  });
 }

@@ -4,6 +4,8 @@ import { addDays, daysBetween } from "../dates";
 import { isUuid } from "../ids";
 import type {
   FinCategoryInput,
+  FinLimitInput,
+  FinLimitPatch,
   FinPlannedInput,
   FinPlannedPatch,
   FinRecurringInput,
@@ -14,7 +16,7 @@ import type {
   FinTagPatch,
   FinTxPatch,
 } from "../schemas";
-import type { FinAccount, FinCategory, FinKind, FinPlan, FinPlanItem, FinPlanned, FinRecurring, FinRule, FinTag, FinTransaction } from "../types";
+import type { FinAccount, FinCategory, FinKind, FinLimit, FinPlan, FinPlanItem, FinPlanned, FinRecurring, FinRule, FinTag, FinTransaction } from "../types";
 
 // Фінанси (docs/FINANCE.md): операції, категорії у два рівні, правила, регулярні платежі, огляд місяця.
 // Усі суми — у копійках.
@@ -788,6 +790,101 @@ export async function getPlans(months: string[], today: string): Promise<FinPlan
     const total = (paid: boolean) => items.filter((x) => x.paid === paid).reduce((s, x) => s + x.amount, 0);
     return { month: r.month, items, left: total(false), paid: total(true) };
   });
+}
+
+// ───────────── Ліміти: «на ці категорії цього місяця — не більше N»
+
+/** Ліміти місяця з тим, скільки вже витрачено в їхніх категоріях (група — разом із підкатегоріями). */
+export async function listLimits(month: string, basis: FinBasis = "events"): Promise<FinLimit[]> {
+  const sql = db();
+  const r = monthRange(month);
+  return sql<FinLimit[]>`
+    select l.id, to_char(l.month, 'YYYY-MM') as month, l.title, l.amount::int as amount, l.category_ids,
+      coalesce((
+        select array_agg(case when p.id is null then c.name else p.name || ' / ' || c.name end order by p.name nulls first, c.name)
+        from fin_categories c left join fin_categories p on p.id = c.parent_id where c.id = any(l.category_ids)
+      ), '{}') as categories,
+      coalesce((
+        select sum(case when t.kind = 'refund' then -t.amount else t.amount end)
+        from fin_transactions t
+        left join fin_categories c on c.id = t.category_id
+        left join fin_tags g on g.id = t.tag_id
+        where t.kind in ('expense', 'refund')
+          and (t.category_id = any(l.category_ids) or c.parent_id = any(l.category_ids))
+          and ${txMonthDate(sql, basis)} >= ${r.start} and ${txMonthDate(sql, basis)} < ${r.end}
+      ), 0)::int as spent
+    from fin_limits l
+    where l.month = ${r.start}
+    order by l.sort, l.created_at`;
+}
+
+/** Місяці, у яких є ліміти (новіші — першими): з чого можна скопіювати. */
+export async function limitMonths(): Promise<string[]> {
+  const rows = await db()<{ month: string }[]>`select distinct to_char(month, 'YYYY-MM') as month from fin_limits order by 1 desc`;
+  return rows.map((r) => r.month);
+}
+
+async function limitCategoryIds(names: string[]): Promise<string[]> {
+  const ids = await Promise.all(names.map(async (n) => (await resolveCategory(n, "expense")).id));
+  return [...new Set(ids)];
+}
+
+export async function createLimit(input: FinLimitInput): Promise<FinLimit> {
+  const sql = db();
+  const ids = await limitCategoryIds(input.categories);
+  const [{ id }] = await sql<{ id: string }[]>`
+    insert into fin_limits (month, title, amount, category_ids, sort)
+    values (${`${input.month}-01`}, ${input.title}, ${input.amount}, ${ids}::uuid[],
+      (select coalesce(max(sort), 0) + 1 from fin_limits where month = ${`${input.month}-01`}))
+    returning id`;
+  return (await getLimit(id))!;
+}
+
+export async function getLimit(id: string): Promise<FinLimit | null> {
+  const [row] = await db()<{ month: string }[]>`select to_char(month, 'YYYY-MM') as month from fin_limits where id = ${id}`;
+  if (!row) return null;
+  return (await listLimits(row.month)).find((l) => l.id === id) ?? null;
+}
+
+export async function updateLimit(id: string, patch: FinLimitPatch): Promise<FinLimit | null> {
+  const sql = db();
+  const row: Record<string, unknown> = {};
+  if (patch.title !== undefined) row.title = patch.title;
+  if (patch.amount !== undefined) row.amount = patch.amount;
+  if (patch.categories !== undefined) row.category_ids = await limitCategoryIds(patch.categories);
+  if (Object.keys(row).length) await sql`update fin_limits set ${sql(row)}, updated_at = now() where id = ${id}`;
+  return getLimit(id);
+}
+
+export async function deleteLimit(id: string): Promise<void> {
+  await db()`delete from fin_limits where id = ${id}`;
+}
+
+/** Скопіювати ліміти з місяця from у місяць to — лише якщо в to їх ще немає. */
+export async function copyLimits(from: string, to: string): Promise<{ copied: number }> {
+  const sql = db();
+  const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from fin_limits where month = ${`${to}-01`}`;
+  if (n > 0) throw new FinRefError(`У ${to} ліміти вже є — копіювати можна лише в порожній місяць`);
+  const rows = await sql`
+    insert into fin_limits (month, title, amount, category_ids, sort)
+    select ${`${to}-01`}, title, amount, category_ids, sort from fin_limits where month = ${`${from}-01`}
+    returning id`;
+  return { copied: rows.length };
+}
+
+/** Операції місяця в категоріях ліміту — з чого склалося «витрачено». */
+export async function limitTransactions(id: string, basis: FinBasis = "events"): Promise<FinTransaction[]> {
+  const sql = db();
+  const [l] = await sql<{ month: string; category_ids: string[] }[]>`
+    select to_char(month, 'YYYY-MM') as month, category_ids from fin_limits where id = ${id}`;
+  if (!l) return [];
+  const r = monthRange(l.month);
+  return sql<FinTransaction[]>`
+    select ${txColumns(sql)} from ${txFrom(sql)}
+    where t.kind in ('expense', 'refund')
+      and (t.category_id = any(${l.category_ids}::uuid[]) or c.parent_id = any(${l.category_ids}::uuid[]))
+      and ${txMonthDate(sql, basis)} >= ${r.start} and ${txMonthDate(sql, basis)} < ${r.end}
+    order by t.occurred_on desc, t.occurred_time desc nulls last`;
 }
 
 // ───────────── Огляд місяця
