@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { uah } from "@/lib/money";
 import type { FinCategory, FinPlan, FinPlanItem } from "@/lib/types";
 import { ActionForm } from "./action-form";
@@ -57,10 +58,20 @@ export function PlanSection({ plans, categories, months, today }: { plans: FinPl
                 </select>
               </label>
             </div>
-            <label>
-              Дата — якщо відома
-              <input type="date" name="due_date" />
-            </label>
+            <div className="two">
+              <label>
+                Як часто
+                <select name="repeat" defaultValue="once">
+                  <option value="once">разово</option>
+                  <option value="monthly">щомісяця</option>
+                </select>
+              </label>
+              <label>
+                Дата — якщо відома
+                <input type="date" name="due_date" />
+              </label>
+            </div>
+            <small className="fn-hint">Щомісяця — потрібна дата першої оплати; далі платіж повторюватиметься того ж числа.</small>
             <label>
               Категорія
               <CategorySelect categories={categories.filter((c) => c.kind === "expense")} empty="— без категорії —" />
@@ -76,6 +87,7 @@ export function PlanSection({ plans, categories, months, today }: { plans: FinPl
           </ActionForm>
         </div>
       </details>
+      <Link href="/finance/recurring" className="fn-more">Регулярні платежі →</Link>
     </section>
   );
 }
@@ -97,7 +109,7 @@ function PlanMonth({ plan, current, open: expanded }: { plan: FinPlan; current: 
         <b>{uah(plan.left)}</b>
       </summary>
       {plan.items.length === 0 ? (
-        <p className="fn-empty">Додай нижче, наприклад оренду в поїздці чи внесок за навчання. Регулярні платежі з «Платежів» з&apos;являться тут самі.</p>
+        <p className="fn-empty">Додай нижче, наприклад оренду в поїздці чи внесок за навчання. Регулярні платежі з&apos;являться тут самі.</p>
       ) : (
         <ul>
           {[...open, ...paid].map((x) => (

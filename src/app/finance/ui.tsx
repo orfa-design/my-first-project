@@ -17,7 +17,6 @@ const TABS = [
   { href: "/finance", label: "Огляд" },
   { href: "/finance/limits", label: "Ліміти" },
   { href: "/finance/transactions", label: "Операції" },
-  { href: "/finance/recurring", label: "Платежі" },
   { href: "/finance/tags", label: "Мітки" },
   { href: "/finance/categories", label: "Категорії" },
 ];

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -19,8 +20,10 @@ const periodLabel = (n: number) => PERIODS.find(([m]) => m === n)?.[1] ?? `ра�
 
 export default function RecurringPage() {
   return (
-    <Shell current="/finance/recurring">
-      <h1 className="fn-title">Платежі</h1>
+    // Окремої вкладки немає: сюди ведуть «Регулярні платежі →» і «Змінити платіж» з блоку «Заплановано» на огляді.
+    <Shell current="/finance">
+      <Link href="/finance" className="fn-up">‹ Огляд</Link>
+      <h1 className="fn-title">Регулярні платежі</h1>
       <Suspense fallback={<p className="fn-muted">Завантажую…</p>}>
         <Recurring />
       </Suspense>
