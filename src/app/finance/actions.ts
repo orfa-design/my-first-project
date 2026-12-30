@@ -7,11 +7,11 @@ import { requireSession } from "@/lib/auth";
 import {
   applyRules,
   createCategory,
-  copyLimits,
-  createLimit,
+  createLimitGroup,
   createPlanned,
-  deleteLimit,
-  updateLimit,
+  deleteLimitGroup,
+  setLimitAmount,
+  updateLimitGroup,
   createRecurring,
   deletePlanned,
   createTag,
@@ -34,7 +34,7 @@ import {
   updateTransaction,
 } from "@/lib/data/finance";
 import type { FormState } from "@/lib/form";
-import { finCategoryInput, finLimitInput, finLimitPatch, finPlannedInput, finRecurringInput, finTagInput, finTagPatch, finTxInput, finTxPatch, firstIssue } from "@/lib/schemas";
+import { finCategoryInput, finLimitAmount, finLimitGroupInput, finLimitGroupPatch, finPlannedInput, finRecurringInput, finTagInput, finTagPatch, finTxInput, finTxPatch, firstIssue } from "@/lib/schemas";
 
 const str = (formData: FormData, key: string) => {
   const v = formData.get(key);
@@ -281,42 +281,47 @@ export async function deletePlanAction(id: string): Promise<void> {
   refresh();
 }
 
-// Ліміти.
+// Ліміти: групи (постійні) і сума на місяць.
 
-export async function addLimitAction(month: string, _prev: FormState, formData: FormData): Promise<FormState> {
+const checkedCategories = (formData: FormData) =>
+  formData.getAll("category").filter((v): v is string => typeof v === "string" && v !== "");
+
+export async function addLimitGroupAction(_prev: FormState, formData: FormData): Promise<FormState> {
   await requireSession();
-  const parsed = finLimitInput.safeParse({
-    month,
-    title: str(formData, "title"),
-    amount: str(formData, "amount"),
-    categories: formData.getAll("category").filter((v): v is string => typeof v === "string" && v !== ""),
-  });
+  const parsed = finLimitGroupInput.safeParse({ title: str(formData, "title"), categories: checkedCategories(formData) });
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
-    await createLimit(parsed.data);
+    await createLimitGroup(parsed.data);
   });
 }
 
-export async function editLimitAction(id: string, _prev: FormState, formData: FormData): Promise<FormState> {
+export async function editLimitGroupAction(id: string, _prev: FormState, formData: FormData): Promise<FormState> {
   await requireSession();
-  const parsed = finLimitPatch.safeParse({ amount: str(formData, "amount") });
+  const parsed = finLimitGroupPatch.safeParse({ title: str(formData, "title"), categories: checkedCategories(formData) });
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
-    await updateLimit(id, parsed.data);
+    await updateLimitGroup(id, parsed.data);
   });
 }
 
-export async function deleteLimitAction(id: string): Promise<void> {
+export async function hideLimitGroupAction(id: string, hidden: boolean): Promise<void> {
   await requireSession();
-  await deleteLimit(id);
+  await updateLimitGroup(id, { hidden });
   refresh();
 }
 
-export async function copyLimitsAction(to: string, _prev: FormState, formData: FormData): Promise<FormState> {
+export async function deleteLimitGroupAction(id: string): Promise<void> {
   await requireSession();
-  const from = str(formData, "from");
-  if (!/^\d{4}-\d{2}$/.test(from)) return { error: "Оберіть місяць, з якого копіювати" };
+  await deleteLimitGroup(id);
+  refresh();
+}
+
+/** Сума групи на місяць; порожнє поле — цього місяця без ліміту. */
+export async function setLimitAction(id: string, month: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const parsed = finLimitAmount.safeParse(str(formData, "amount").trim());
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
-    await copyLimits(from, to);
+    await setLimitAmount(id, month, parsed.data);
   });
 }

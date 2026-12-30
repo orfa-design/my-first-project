@@ -4,8 +4,8 @@ import { addDays, daysBetween } from "../dates";
 import { isUuid } from "../ids";
 import type {
   FinCategoryInput,
-  FinLimitInput,
-  FinLimitPatch,
+  FinLimitGroupInput,
+  FinLimitGroupPatch,
   FinPlannedInput,
   FinPlannedPatch,
   FinRecurringInput,
@@ -16,7 +16,7 @@ import type {
   FinTagPatch,
   FinTxPatch,
 } from "../schemas";
-import type { FinAccount, FinCategory, FinKind, FinLimit, FinPlan, FinPlanItem, FinPlanned, FinRecurring, FinRule, FinTag, FinTransaction } from "../types";
+import type { FinAccount, FinCategory, FinKind, FinLimit, FinLimitGroup, FinPlan, FinPlanItem, FinPlanned, FinRecurring, FinRule, FinTag, FinTransaction } from "../types";
 
 // Фінанси (docs/FINANCE.md): операції, категорії у два рівні, правила, регулярні платежі, огляд місяця.
 // Усі суми — у копійках.
@@ -792,97 +792,139 @@ export async function getPlans(months: string[], today: string): Promise<FinPlan
   });
 }
 
-// ───────────── Ліміти: «на ці категорії цього місяця — не більше N»
+// ───────────── Ліміти: групи категорій постійні (як мітки), сума — своя на кожен місяць
 
-/** Ліміти місяця з тим, скільки вже витрачено в їхніх категоріях (група — разом із підкатегоріями). */
+/** Назви категорій групи лімітів. */
+const limitCategoryNames = (sql: postgres.Sql) => sql`
+  coalesce((
+    select array_agg(case when p.id is null then c.name else p.name || ' / ' || c.name end order by p.name nulls first, c.name)
+    from fin_categories c left join fin_categories p on p.id = c.parent_id where c.id = any(lg.category_ids)
+  ), '{}')`;
+
+/** Витрати мінус повернення в категоріях групи (група категорій — разом із підкатегоріями) за місяць. */
+const limitSpent = (sql: postgres.Sql, start: string, end: string, basis: FinBasis) => sql`
+  coalesce((
+    select sum(case when t.kind = 'refund' then -t.amount else t.amount end)
+    from fin_transactions t
+    left join fin_categories c on c.id = t.category_id
+    left join fin_tags g on g.id = t.tag_id
+    where t.kind in ('expense', 'refund')
+      and (t.category_id = any(lg.category_ids) or c.parent_id = any(lg.category_ids))
+      and ${txMonthDate(sql, basis)} >= ${start} and ${txMonthDate(sql, basis)} < ${end}
+  ), 0)::int`;
+
+/** Групи лімітів у місяці: сума (якщо задано), скільки витрачено, і минулий місяць — для підказок. Приховані — лише якщо мають суму. */
 export async function listLimits(month: string, basis: FinBasis = "events"): Promise<FinLimit[]> {
   const sql = db();
   const r = monthRange(month);
+  const p = monthRange(shiftMonth(month, -1));
   return sql<FinLimit[]>`
-    select l.id, to_char(l.month, 'YYYY-MM') as month, l.title, l.amount::int as amount, l.category_ids,
-      coalesce((
-        select array_agg(case when p.id is null then c.name else p.name || ' / ' || c.name end order by p.name nulls first, c.name)
-        from fin_categories c left join fin_categories p on p.id = c.parent_id where c.id = any(l.category_ids)
-      ), '{}') as categories,
-      coalesce((
-        select sum(case when t.kind = 'refund' then -t.amount else t.amount end)
-        from fin_transactions t
-        left join fin_categories c on c.id = t.category_id
-        left join fin_tags g on g.id = t.tag_id
-        where t.kind in ('expense', 'refund')
-          and (t.category_id = any(l.category_ids) or c.parent_id = any(l.category_ids))
-          and ${txMonthDate(sql, basis)} >= ${r.start} and ${txMonthDate(sql, basis)} < ${r.end}
-      ), 0)::int as spent
-    from fin_limits l
-    where l.month = ${r.start}
-    order by l.sort, l.created_at`;
+    select lg.id, lg.title, lg.category_ids, lg.hidden, ${limitCategoryNames(sql)} as categories,
+      (select count(*)::int from fin_limit_amounts x where x.group_id = lg.id) as months,
+      ${month} as month, a.amount::int as amount, pa.amount::int as prev_amount,
+      ${limitSpent(sql, r.start, r.end, basis)} as spent,
+      ${limitSpent(sql, p.start, p.end, basis)} as prev_spent
+    from fin_limit_groups lg
+    left join fin_limit_amounts a on a.group_id = lg.id and a.month = ${r.start}
+    left join fin_limit_amounts pa on pa.group_id = lg.id and pa.month = ${p.start}
+    where not lg.hidden or a.amount is not null
+    order by a.amount is null, lg.sort, lg.title`;
 }
 
-/** Місяці, у яких є ліміти (новіші — першими): з чого можна скопіювати. */
-export async function limitMonths(): Promise<string[]> {
-  const rows = await db()<{ month: string }[]>`select distinct to_char(month, 'YYYY-MM') as month from fin_limits order by 1 desc`;
-  return rows.map((r) => r.month);
+export async function listLimitGroups(): Promise<FinLimitGroup[]> {
+  const sql = db();
+  return sql<FinLimitGroup[]>`
+    select lg.id, lg.title, lg.category_ids, lg.hidden, ${limitCategoryNames(sql)} as categories,
+      (select count(*)::int from fin_limit_amounts x where x.group_id = lg.id) as months
+    from fin_limit_groups lg
+    order by lg.hidden, lg.sort, lg.title`;
 }
 
-async function limitCategoryIds(names: string[]): Promise<string[]> {
-  const ids = await Promise.all(names.map(async (n) => (await resolveCategory(n, "expense")).id));
-  return [...new Set(ids)];
+/** Група за id або назвою (без регістру). */
+export async function resolveLimitGroup(ref: string): Promise<FinLimitGroup> {
+  const all = await listLimitGroups();
+  const g = all.find((x) => x.id === ref) ?? all.find((x) => x.title.toLowerCase() === ref.trim().toLowerCase());
+  if (!g) throw new FinRefError(`Групу лімітів «${ref}» не знайдено. Є: ${all.map((x) => x.title).join(", ") || "жодної"}`);
+  return g;
 }
 
-export async function createLimit(input: FinLimitInput): Promise<FinLimit> {
+/**
+ * Категорії групи — id без повторів. Категорія може бути лише в одній групі, інакше покупка порахувалася б двічі:
+ * перевіряємо й перетин групи категорій з її підкатегоріями в іншій групі.
+ */
+async function limitCategoryIds(names: string[], exceptGroup?: string): Promise<string[]> {
+  const ids = [...new Set(await Promise.all(names.map(async (n) => (await resolveCategory(n, "expense")).id)))];
+  const [cats, groups] = await Promise.all([listCategories(), listLimitGroups()]);
+  const parent = new Map(cats.map((c) => [c.id, c.parent_id]));
+  const name = new Map(cats.map((c) => [c.id, c.path]));
+  const overlaps = (x: string, y: string) => x === y || parent.get(x) === y || parent.get(y) === x;
+  for (const g of groups) {
+    if (g.id === exceptGroup) continue;
+    for (const id of ids) {
+      const other = g.category_ids.find((o) => overlaps(id, o));
+      if (other) throw new FinRefError(`«${name.get(other)}» уже в групі «${g.title}» — категорія може бути лише в одній групі`);
+    }
+  }
+  return ids;
+}
+
+export async function createLimitGroup(input: FinLimitGroupInput): Promise<FinLimitGroup> {
   const sql = db();
   const ids = await limitCategoryIds(input.categories);
+  const [dup] = await sql`select 1 from fin_limit_groups where lower(title) = lower(${input.title})`;
+  if (dup) throw new FinRefError(`Група «${input.title}» уже є`);
   const [{ id }] = await sql<{ id: string }[]>`
-    insert into fin_limits (month, title, amount, category_ids, sort)
-    values (${`${input.month}-01`}, ${input.title}, ${input.amount}, ${ids}::uuid[],
-      (select coalesce(max(sort), 0) + 1 from fin_limits where month = ${`${input.month}-01`}))
+    insert into fin_limit_groups (title, category_ids, sort)
+    values (${input.title}, ${ids}::uuid[], (select coalesce(max(sort), 0) + 1 from fin_limit_groups))
     returning id`;
-  return (await getLimit(id))!;
+  return (await listLimitGroups()).find((g) => g.id === id)!;
 }
 
-export async function getLimit(id: string): Promise<FinLimit | null> {
-  const [row] = await db()<{ month: string }[]>`select to_char(month, 'YYYY-MM') as month from fin_limits where id = ${id}`;
-  if (!row) return null;
-  return (await listLimits(row.month)).find((l) => l.id === id) ?? null;
-}
-
-export async function updateLimit(id: string, patch: FinLimitPatch): Promise<FinLimit | null> {
+export async function updateLimitGroup(ref: string, patch: FinLimitGroupPatch): Promise<FinLimitGroup> {
   const sql = db();
+  const g = await resolveLimitGroup(ref);
   const row: Record<string, unknown> = {};
-  if (patch.title !== undefined) row.title = patch.title;
-  if (patch.amount !== undefined) row.amount = patch.amount;
-  if (patch.categories !== undefined) row.category_ids = await limitCategoryIds(patch.categories);
-  if (Object.keys(row).length) await sql`update fin_limits set ${sql(row)}, updated_at = now() where id = ${id}`;
-  return getLimit(id);
+  if (patch.title !== undefined && patch.title !== g.title) {
+    const [dup] = await sql`select 1 from fin_limit_groups where lower(title) = lower(${patch.title}) and id <> ${g.id}`;
+    if (dup) throw new FinRefError(`Група «${patch.title}» уже є`);
+    row.title = patch.title;
+  }
+  if (patch.categories !== undefined) row.category_ids = await limitCategoryIds(patch.categories, g.id);
+  if (patch.hidden !== undefined) row.hidden = patch.hidden;
+  if (Object.keys(row).length) await sql`update fin_limit_groups set ${sql(row)}, updated_at = now() where id = ${g.id}`;
+  return (await listLimitGroups()).find((x) => x.id === g.id)!;
 }
 
-export async function deleteLimit(id: string): Promise<void> {
-  await db()`delete from fin_limits where id = ${id}`;
+/** Видалити групу разом із сумами всіх місяців. */
+export async function deleteLimitGroup(ref: string): Promise<{ deleted: string }> {
+  const g = await resolveLimitGroup(ref);
+  await db()`delete from fin_limit_groups where id = ${g.id}`;
+  return { deleted: g.title };
 }
 
-/** Скопіювати ліміти з місяця from у місяць to — лише якщо в to їх ще немає. */
-export async function copyLimits(from: string, to: string): Promise<{ copied: number }> {
+/** Сума групи на місяць; null — прибрати ліміт цього місяця. Інші місяці не змінюються. */
+export async function setLimitAmount(ref: string, month: string, amount: number | null): Promise<FinLimit> {
   const sql = db();
-  const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from fin_limits where month = ${`${to}-01`}`;
-  if (n > 0) throw new FinRefError(`У ${to} ліміти вже є — копіювати можна лише в порожній місяць`);
-  const rows = await sql`
-    insert into fin_limits (month, title, amount, category_ids, sort)
-    select ${`${to}-01`}, title, amount, category_ids, sort from fin_limits where month = ${`${from}-01`}
-    returning id`;
-  return { copied: rows.length };
+  const g = await resolveLimitGroup(ref);
+  const start = monthRange(month).start;
+  if (amount === null) await sql`delete from fin_limit_amounts where group_id = ${g.id} and month = ${start}`;
+  else
+    await sql`
+      insert into fin_limit_amounts (group_id, month, amount) values (${g.id}, ${start}, ${amount})
+      on conflict (group_id, month) do update set amount = excluded.amount`;
+  const l = (await listLimits(month)).find((x) => x.id === g.id);
+  return l ?? { ...g, month, amount, spent: 0, prev_amount: null, prev_spent: 0 };
 }
 
-/** Операції місяця в категоріях ліміту — з чого склалося «витрачено». */
-export async function limitTransactions(id: string, basis: FinBasis = "events"): Promise<FinTransaction[]> {
+/** Операції місяця в категоріях групи — з чого склалося «витрачено». */
+export async function limitTransactions(ref: string, month: string, basis: FinBasis = "events"): Promise<FinTransaction[]> {
   const sql = db();
-  const [l] = await sql<{ month: string; category_ids: string[] }[]>`
-    select to_char(month, 'YYYY-MM') as month, category_ids from fin_limits where id = ${id}`;
-  if (!l) return [];
-  const r = monthRange(l.month);
+  const g = await resolveLimitGroup(ref);
+  const r = monthRange(month);
   return sql<FinTransaction[]>`
     select ${txColumns(sql)} from ${txFrom(sql)}
     where t.kind in ('expense', 'refund')
-      and (t.category_id = any(${l.category_ids}::uuid[]) or c.parent_id = any(${l.category_ids}::uuid[]))
+      and (t.category_id = any(${g.category_ids}::uuid[]) or c.parent_id = any(${g.category_ids}::uuid[]))
       and ${txMonthDate(sql, basis)} >= ${r.start} and ${txMonthDate(sql, basis)} < ${r.end}
     order by t.occurred_on desc, t.occurred_time desc nulls last`;
 }

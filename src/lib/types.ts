@@ -306,15 +306,27 @@ export type FinPlan = {
 };
 
 /** Ліміт місяця з підрахунком: витрачено (витрати мінус повернення) у його категоріях. */
-export type FinLimit = {
+/** Група лімітів — постійна, як мітка: назва й категорії (група категорій — разом із підкатегоріями). */
+export type FinLimitGroup = {
   id: string;
-  month: string;
   title: string;
-  amount: number;
   category_ids: string[];
   /** Назви категорій («Краса», «Одяг / Взуття»). */
   categories: string[];
+  hidden: boolean;
+  /** У скількох місяцях задано суму. */
+  months: number;
+};
+
+/** Група лімітів у конкретному місяці. */
+export type FinLimit = FinLimitGroup & {
+  month: string;
+  /** Сума на цей місяць; null — не задано (тоді лише «витрачено»). */
+  amount: number | null;
   spent: number;
+  /** Попередній місяць — підказки для нової суми. */
+  prev_amount: number | null;
+  prev_spent: number;
 };
 
 export type FinRecurring = {
