@@ -2,13 +2,14 @@ import {
   applyRules,
   categorize,
   createCategory,
-  copyLimits,
-  createLimit,
+  createLimitGroup,
   createPlanned,
-  deleteLimit,
+  deleteLimitGroup,
   limitTransactions,
+  listLimitGroups,
   listLimits,
-  updateLimit,
+  setLimitAmount,
+  updateLimitGroup,
   createRecurring,
   deletePlanned,
   getPlan,
@@ -59,7 +60,7 @@ import {
 import { todayKyiv } from "./dates";
 import { monoAccounts, monoConnect, monoSetWebhook, monoSync } from "./mono";
 import { flag, HubError, need, orNotFound, readJson, validate } from "./hub";
-import { FIN_KINDS, finCategoryInput, finLimitInput, finLimitPatch, finPlannedInput, finPlannedPatch, finRecurringInput, finRecurringPatch, finRuleInput, finTagInput, finTagPatch, finTxInput, finTxPatch } from "./schemas";
+import { FIN_KINDS, finCategoryInput, finLimitAmount, finLimitGroupInput, finLimitGroupPatch, finPlannedInput, finPlannedPatch, finRecurringInput, finRecurringPatch, finRuleInput, finTagInput, finTagPatch, finTxInput, finTxPatch } from "./schemas";
 import type { FinKind } from "./types";
 
 // Команди фінансів: npm run hub -- fin <команда>. Суми у відповідях — у гривнях.
@@ -121,12 +122,15 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
   rule add '{"pattern": "моя карта visa signature", "kind": "transfer"}'   … або тип (переказ між своїми тощо)
   rule delete <id> | rule apply           apply — розкласти «Нерозібране» за правилами
 
-  limit [РРРР-ММ] [--card]                Ліміти місяця (типово поточний): amount, spent (витрати мінус повернення
-                                          у категоріях, «за подіями»; --card — за датою списання)
-  limit add '{"month": "2027-01", "title": "Краса й одяг", "amount": 10000, "categories": ["Здоров'я і краса", "Одяг"]}'
-                                          Група — разом із підкатегоріями. Кожен місяць свій: зміна не чіпає інші
-  limit update <id> '{"amount": 8000}' | limit delete <id> | limit show <id> — операції, з яких склалося spent
-  limit copy <з РРРР-ММ> <у РРРР-ММ>      Скопіювати ліміти в порожній місяць
+  limit [РРРР-ММ] [--card]                Ліміти місяця (типово поточний): усі групи; amount (null — не задано), spent
+                                          (витрати мінус повернення, «за подіями»; --card — за датою списання), prev_* — минулий місяць
+  limit set <група> <РРРР-ММ> <сума>      Сума групи на цей місяць (0 — прибрати); інші місяці не змінюються
+  limit show <група> [РРРР-ММ]            Операції, з яких склалося spent
+  limit groups                            Групи лімітів (постійні, як мітки)
+  limit group add '{"title": "Одяг і косметика", "categories": ["Здоров'я і краса / Косметика", "Одяг і взуття"]}'
+                                          Категорія — лише в одній групі; група категорій — разом із підкатегоріями
+  limit group update <група> '{"title": …, "categories": […], "hidden": true}' | limit group delete <група>
+                                          Зміна складу перераховує й минулі місяці
   plan [РРРР-ММ]                          «Заплановано» на місяць (типово поточний): разові пункти й регулярні
                                           платежі, що на нього випадають; left — ще не сплачено, paid — сплачено
   plan list [РРРР-ММ] | plan get <id>     Лише разові пункти
@@ -154,7 +158,7 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
                                           next_from у відповіді — з якої дати продовжити наступним запитом.`;
 
 /** Копійки → гривні в усьому, що повертаємо (поля сум). */
-const MONEY_KEYS = new Set(["refunded", "invested", "returned", "income_month", "current", "closed_profit", "amount", "total", "prev", "spent", "income", "income_partner", "prev_spent", "avg_per_day", "can_per_day", "recurring_due", "left", "paid"]);
+const MONEY_KEYS = new Set(["refunded", "invested", "returned", "income_month", "current", "closed_profit", "amount", "total", "prev", "spent", "income", "income_partner", "prev_spent", "prev_amount", "avg_per_day", "can_per_day", "recurring_due", "left", "paid"]);
 function toUah(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(toUah);
   if (value && typeof value === "object" && !(value instanceof Date)) {
@@ -181,7 +185,7 @@ export async function runFinCommand(args: string[], flags: Record<string, string
 }
 
 async function run(args: string[], flags: Record<string, string | true>, stdin?: string): Promise<unknown> {
-  const [entity, action, a1, a2] = args;
+  const [entity, action, a1, a2, a3] = args;
 
   switch (entity) {
     case undefined:
@@ -385,25 +389,36 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
       }
       break;
 
-    case "limit":
+    case "limit": {
+      const basis = flags.card ? "card" : "events";
       switch (action) {
         case undefined:
-          return listLimits(month(undefined), flags.card ? "card" : "events");
-        case "add":
-          return createLimit(validate(finLimitInput, readJson(a1, stdin)));
-        case "update":
-          return orNotFound(await updateLimit(need(a1, "id"), validate(finLimitPatch, readJson(a2, stdin))), "Ліміт");
-        case "delete":
-          await deleteLimit(need(a1, "id"));
-          return { deleted: a1 };
+          return listLimits(month(undefined), basis);
+        case "set": {
+          // limit set <група> <РРРР-ММ> <сума | 0 — прибрати>
+          const parsed = finLimitAmount.safeParse(a3 === undefined || a3 === "" || a3 === "0" ? "" : a3);
+          if (!parsed.success) throw new HubError(parsed.error.issues[0].message);
+          return setLimitAmount(need(a1, "група"), month(need(a2, "місяць")), parsed.data);
+        }
         case "show":
-          return limitTransactions(need(a1, "id"), flags.card ? "card" : "events");
-        case "copy":
-          return copyLimits(month(need(a1, "місяць, з якого")), month(need(a2, "місяць, у який")));
+          return limitTransactions(need(a1, "група"), month(a2), basis);
+        case "groups":
+          return listLimitGroups();
+        case "group":
+          switch (a1) {
+            case "add":
+              return createLimitGroup(validate(finLimitGroupInput, readJson(a2, stdin)));
+            case "update":
+              return updateLimitGroup(need(a2, "група"), validate(finLimitGroupPatch, readJson(a3, stdin)));
+            case "delete":
+              return deleteLimitGroup(need(a2, "група"));
+          }
+          break;
         default:
-          if (/^\d{4}-\d{2}$/.test(action)) return listLimits(action, flags.card ? "card" : "events");
+          if (/^\d{4}-\d{2}$/.test(action)) return listLimits(action, basis);
       }
       break;
+    }
 
     case "plan":
       switch (action) {
