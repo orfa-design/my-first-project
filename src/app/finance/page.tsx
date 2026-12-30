@@ -184,6 +184,15 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
                                 </Link>
                               </li>
                             ))}
+                            {/* Витрати, записані просто на групу, — щоб підкатегорії складались у суму групи. */}
+                            {Math.round(g.total - g.subs.reduce((t, x) => t + x.total, 0)) !== 0 && (
+                              <li>
+                                <Link href={href}>
+                                  <span>Без підкатегорії</span>
+                                  <span>{uah(g.total - g.subs.reduce((t, x) => t + x.total, 0))}</span>
+                                </Link>
+                              </li>
+                            )}
                           </ul>
                           <Link href={href}>Усі операції →</Link>
                         </div>
