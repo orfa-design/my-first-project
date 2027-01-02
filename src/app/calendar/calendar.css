@@ -63,11 +63,7 @@
 
 /* Справи */
 .cal-todos { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
-.cal-todo { display: flex; gap: 10px; align-items: center; width: 100%; padding: 6px 0; background: none; border: 0; font: inherit; font-size: 16px;
-  color: inherit; text-align: left; cursor: pointer; }
 .cal-box { flex: none; width: 22px; height: 22px; border: 2px solid #c9b9a3; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #fff; }
-.cal-todos .done .cal-box { background: var(--accent); border-color: var(--accent); }
-.cal-todos .done .cal-todo span:last-child { text-decoration: line-through; color: var(--muted); }
 .cal-todo-add { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
 .cal-todo-add input { flex: 1; min-width: 0; border: 0; border-bottom: 1px dashed var(--line); background: none; padding: 8px 0; font: inherit; font-size: 16px; color: var(--ink); outline: none; }
 .cal-todo-add input::placeholder { color: var(--accent); font-weight: 600; font-size: 15px; }
@@ -75,6 +71,12 @@
 /* Кнопка «+ Подія» і форма знизу */
 .cal-fab { position: fixed; z-index: 21; right: max(18px, calc(50vw - 262px)); bottom: calc(22px + env(safe-area-inset-bottom)); border: 0; cursor: pointer;
   background: var(--ink); color: var(--paper); font: inherit; font-weight: 600; font-size: 16px; padding: 14px 20px; border-radius: 99px; box-shadow: 0 8px 20px #0003; }
+/* Плаваюче меню розділів: світле, щоб головною лишалася темна кнопка додавання. */
+.cal-nav { position: fixed; z-index: 21; left: max(18px, calc(50vw - 262px)); bottom: calc(22px + env(safe-area-inset-bottom)); display: flex; padding: 4px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 99px; box-shadow: 0 8px 20px #0002; }
+.cal-nav a { padding: 10px 14px; border-radius: 99px; font-size: 15px; font-weight: 600; line-height: 20px; color: var(--soft); text-decoration: none; }
+.cal-nav a[aria-current] { background: var(--line); color: var(--ink); }
+@media (max-width: 350px) { .cal-nav a { padding-inline: 10px; font-size: 14px; } .cal-fab { padding-inline: 14px; font-size: 14px; } }
 .cal-sheet-backdrop { position: fixed; inset: 0; z-index: 30; background: #2d2a2655; display: flex; align-items: flex-end; justify-content: center; }
 .cal-sheet { width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; background: var(--paper); border-radius: 20px 20px 0 0;
   padding: 16px 18px 0; display: grid; gap: 12px; }
@@ -106,11 +108,8 @@
   font-size: 15px; font-weight: 600; color: var(--accent); cursor: pointer; overflow-wrap: anywhere; }
 .cal-hint-top { margin: -6px 0 0; }
 .cal-link.muted { color: var(--muted); }
-.cal-todo-row { display: flex; align-items: center; gap: 6px; }
 .cal-more-btn { flex: none; width: 36px; height: 32px; border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; border-radius: 8px; }
 .cal-more-btn:active { background: var(--paper); }
-.cal-todo-edit form { display: grid; gap: 8px; padding: 6px 0 10px; }
-.cal-todo-edit input { width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 9px 12px; font: inherit; font-size: 16px; color: var(--ink); }
 
 /* Сьогодні: лінія «зараз», минулі події блякнуть, щойно почата — «триває». */
 .cal-now { display: flex; align-items: center; gap: 8px; margin: 2px 0; color: var(--accent); font-size: 12px; font-weight: 600; }
@@ -160,8 +159,14 @@
   background: var(--paper); box-shadow: 0 -10px 14px -10px #2d2a2633; }
 
 /* «Колись» */
-.cal-someday { list-style: none; padding: 0; margin: 0 0 6px; display: grid; gap: 2px; }
-.cal-someday summary { display: flex; gap: 8px; align-items: baseline; padding: 8px 0; cursor: pointer; font-size: 16px; list-style: none; }
+.cal ul.cal-someday { padding: 6px 14px; }
+.cal-someday .cal-who { margin-right: 0; }
+.cal-someday > li + li { border-top: 1px dashed var(--line); }
+.cal-someday-place { flex: 0 0 100%; font-size: 14px; color: var(--soft); overflow-wrap: anywhere; }
+.cal-someday .cal-more { padding-left: 0; }
+.cal-moved { margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: var(--line); font-size: 14px; overflow-wrap: anywhere; }
+.cal-moved a { color: var(--accent); font-weight: 600; }
+.cal-someday summary { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 11px 0; cursor: pointer; font-size: 16px; list-style: none; }
 .cal-someday summary::-webkit-details-marker { display: none; }
 .cal-someday-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cal-someday-chev::after { content: "▸"; color: var(--muted); font-size: 13px; }
@@ -169,7 +174,8 @@
 .cal-someday details[open] > summary .cal-someday-title { font-weight: 600; }
 .cal-someday .cal-actions { align-items: center; }
 .cal-someday .cal-actions form { display: contents; }
-.cal-someday-filter { margin-bottom: 6px; }
+.cal-someday-filter { margin: 14px 0 12px; }
+.cal-someday-filter button { padding: 8px 14px; }
 .cal-btn-small { width: auto; padding: 8px 14px; font-size: 14px; }
 .cal-ongoing summary { cursor: pointer; list-style: none; } .cal-ongoing summary::-webkit-details-marker { display: none; } .cal-ongoing .cal-more { margin-top: 8px; }
 
@@ -184,18 +190,44 @@
 .cal-cards.archived .cal-card { opacity: .6; }
 .cal-archive-toggle { margin-top: 8px; }
 .cal-list-meta { margin: 0; font-size: 13px; }
-.cal-list-items { list-style: none; padding: 0; margin: 0; }
-.cal-list-sheet .done .cal-box { background: var(--accent); border-color: var(--accent); }
-.cal-list-sheet .done .cal-todo span:last-child { text-decoration: line-through; color: var(--muted); }
-.cal-group { border-top: 1px solid var(--line); padding-top: 8px; }
-.cal-group > summary { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; cursor: pointer; list-style: none; font-weight: 600; font-size: 15px; }
-.cal-group > summary::-webkit-details-marker { display: none; }
-.cal-group > summary::before { content: "▾"; color: var(--muted); font-size: 12px; }
-.cal-group:not([open]) > summary::before { content: "▸"; }
-.cal-group-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.cal-group-count { color: var(--muted); font-weight: 400; font-size: 13px; }
-.cal-group.complete > summary { color: var(--muted); }
-.cal-group-tools { margin: 2px 0 8px; font-size: 13px; }
-.cal-list-settings { display: grid; gap: 12px; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.cal-lists-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.cal-lists-head h2 { margin: 0; }
+.cal-plus { flex: none; width: 44px; height: 40px; margin-right: -12px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 24px; line-height: 1; cursor: pointer; }
+
+/* Відкритий список: головне — пункти; колір лише в заголовку й рядку додавання, решта сіра. */
+.cal-list-sheet, .cal-list-sheet .cal-sheet-foot { grid-template-columns: minmax(0, 1fr); }
+.cal-list-sheet .cal-sheet-head { gap: 4px; }
+.cal-list-sheet .cal-sheet-head h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--accent); }
+.cal-list-sheet h2 small { font-family: var(--cal-text), sans-serif; font-size: 14px; font-weight: 400; color: var(--muted); }
+.cal-list-sheet .cal-sheet-head .cal-x { flex: none; width: 44px; height: 44px; }
+.cal-list-sheet .cal-sheet-head .cal-x:last-child { margin-right: -12px; }
+.cal-item { display: flex; align-items: stretch; }
+/* Зона натискання квадратика — до краю екрана й на всю висоту рядка. */
+.cal-item-check { flex: none; display: flex; align-items: flex-start; margin-left: -18px; padding: 11px 12px 11px 18px; border: 0; background: none; cursor: pointer; }
+.cal-item-text { flex: 1; min-width: 0; display: block; padding: 10px 0; border: 0; background: none; font: inherit; font-size: 16px; line-height: 24px;
+  color: var(--ink); text-align: left; overflow-wrap: anywhere; cursor: text; resize: none; overflow: hidden; outline: none; }
+textarea.cal-item-text { box-shadow: inset 0 -2px 0 -1px var(--accent); }
+.cal-item-delete { flex: none; width: 44px; margin-right: -12px; display: grid; place-items: center; border: 0; background: none; color: var(--soft); cursor: pointer; }
+.cal-item.done .cal-box { background: #c9b9a3; }
+.cal-item.done button.cal-item-text { text-decoration: line-through; color: var(--muted); }
+.cal-group { margin-top: 8px; }
+.cal-group-head { display: flex; align-items: center; }
+.cal-group-title { flex: 1; min-width: 0; min-height: 40px; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; font-size: 15px; color: var(--ink); text-align: left;
+  overflow-wrap: anywhere; cursor: pointer; }
+.cal-group-title small { margin-left: 4px; color: var(--muted); font-weight: 400; font-size: 13px; }
+.cal-group.complete .cal-group-title { color: var(--muted); }
+.cal-group-title[aria-expanded="false"]::after { content: " ▸"; color: var(--muted); font-size: 12px; }
+.cal-addbar { display: flex; align-items: center; gap: 10px; }
+.cal-addbar input { flex: 1; min-width: 0; border: 0; background: none; padding: 8px 0; font: inherit; font-size: 16px; color: var(--ink); outline: none; }
+.cal-addbar input::placeholder { color: var(--accent); font-weight: 600; }
+.cal-addbar-target { flex: none; display: flex; gap: 6px; max-width: 45%; padding: 6px 10px; border: 0; border-radius: 99px; background: var(--line); color: var(--soft); font: inherit; font-size: 13px; cursor: pointer; }
+.cal-addbar-target span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-addbar .cal-link, .cal-undo .cal-link { flex: none; padding: 8px 0; font-size: 14px; }
+.cal-undo { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--soft); }
+.cal-undo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-list-settings { display: grid; gap: 14px; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 .cal-list-settings-form { display: grid; gap: 10px; }
-.cal-sheet-pad { height: 20px; }
+.cal-list-settings-groups { display: grid; gap: 4px; }
+.cal-list-settings .cal-todo-add input::placeholder, .cal-lists .cal-todo-add input::placeholder { color: var(--muted); font-weight: 400; }
+.cal-group-tools { display: flex; align-items: baseline; gap: 14px; padding: 6px 0; font-size: 15px; }
+.cal-group-tools span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

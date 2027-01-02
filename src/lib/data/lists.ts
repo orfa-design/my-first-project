@@ -166,6 +166,14 @@ export async function deleteItem(id: string): Promise<void> {
   await db()`delete from cal_list_items where id = ${id}`;
 }
 
+/** Повертає щойно видалений пункт на те саме місце (порядок — за created_at) з тією ж галочкою. */
+export async function restoreItem(item: CalListItem): Promise<void> {
+  await db()`
+    insert into cal_list_items (id, list_id, group_id, title, done_at, created_at)
+    values (${item.id}, ${item.list_id}, ${item.group_id}, ${item.title}, ${item.done_at}, ${item.created_at})
+    on conflict (id) do nothing`;
+}
+
 /** «Очистити виконані»: видаляє відмічені пункти списку. */
 export async function clearDone(listId: string): Promise<number> {
   const rows = await db()`delete from cal_list_items where list_id = ${listId} and done_at is not null returning id`;
