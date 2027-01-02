@@ -72,23 +72,29 @@
 .cal-fab { position: fixed; z-index: 21; right: max(18px, calc(50vw - 262px)); bottom: calc(22px + env(safe-area-inset-bottom)); border: 0; cursor: pointer;
   display: flex; align-items: center; justify-content: center; height: 52px; min-width: 52px; padding: 0 20px; white-space: nowrap;
   background: var(--ink); color: var(--paper); font: inherit; font-weight: 600; font-size: 16px; border-radius: 99px; box-shadow: 0 8px 20px #0003; }
-.cal-fab-label { max-width: 90px; margin-left: 5px; overflow: hidden; }
+.cal-fab-label { margin-left: 5px; }
+/* Плавне згортання вбік: 1fr → 0fr анімує справжню ширину тексту, тож рух рівний від першого до останнього кадру
+   (max-width «із запасом» спершу стоїть на місці, а тоді стрибає). */
+.cal-slide { display: grid; grid-template-columns: 1fr; }
+.cal-slide > span { min-width: 0; overflow: hidden; }
 /* Плаваюче меню розділів: світле, щоб головною лишалася темна кнопка додавання. */
 .cal-nav { position: fixed; z-index: 21; left: max(18px, calc(50vw - 262px)); bottom: calc(22px + env(safe-area-inset-bottom)); display: flex; height: 52px; padding: 4px;
   background: var(--card); border: 1px solid var(--line); border-radius: 99px; box-shadow: 0 8px 20px #0002; }
-.cal-nav a { display: flex; align-items: center; justify-content: center; max-width: 130px; padding: 0 14px; overflow: hidden; white-space: nowrap; border-radius: 99px;
+.cal-nav a { display: flex; align-items: center; justify-content: center; padding: 0 14px; overflow: hidden; white-space: nowrap; border-radius: 99px;
   font-size: 15px; font-weight: 600; color: var(--soft); text-decoration: none; }
 .cal-nav a[aria-current] { background: var(--line); color: var(--ink); }
-.cal-nav-icon { display: grid; max-width: 0; overflow: hidden; opacity: 0; }
-.cal-nav-label { max-width: 100px; overflow: hidden; }
+.cal-nav-icon { grid-template-columns: 0fr; opacity: 0; }
 /* Прокрутили вниз: меню — іконка поточного розділу, кнопка — «+». */
-.cal[data-compact] .cal-nav a { max-width: 0; padding: 0; opacity: 0; visibility: hidden; }
-.cal[data-compact] .cal-nav a[aria-current] { max-width: 42px; width: 42px; opacity: 1; visibility: visible; }
-.cal[data-compact] .cal-nav-icon { max-width: 22px; opacity: 1; }
-.cal[data-compact] .cal-nav-label, .cal[data-compact] .cal-fab-label { max-width: 0; margin: 0; opacity: 0; }
-.cal[data-compact] .cal-fab { padding: 0; font-size: 24px; }
+.cal[data-compact] .cal-nav a { padding: 0; opacity: 0; visibility: hidden; }
+.cal[data-compact] .cal-nav a[aria-current] { padding: 0 10px; opacity: 1; visibility: visible; }
+.cal[data-compact] .cal-nav a[aria-current] .cal-nav-icon { grid-template-columns: 1fr; opacity: 1; }
+.cal[data-compact] .cal-nav-label, .cal[data-compact] .cal-fab-label { grid-template-columns: 0fr; margin: 0; opacity: 0; }
+.cal[data-compact] .cal-fab-plus { transform: scale(1.4); }
 @media (prefers-reduced-motion: no-preference) {
-  .cal-nav a, .cal-nav-icon, .cal-nav-label, .cal-fab, .cal-fab-label { transition: max-width .22s ease, padding .22s ease, margin .22s ease, opacity .16s ease, font-size .22s ease, visibility .22s; }
+  .cal-nav a, .cal-slide, .cal-fab-plus {
+    --move: .45s cubic-bezier(.45, .05, .15, 1);
+    transition: grid-template-columns var(--move), padding var(--move), margin var(--move), transform var(--move), visibility .45s, opacity .3s ease;
+  }
 }
 @media (max-width: 350px) { .cal-nav a { padding-inline: 10px; font-size: 14px; } .cal-fab { padding-inline: 14px; font-size: 14px; } }
 .cal-sheet-backdrop { position: fixed; inset: 0; z-index: 30; background: #2d2a2655; display: flex; align-items: flex-end; justify-content: center; }

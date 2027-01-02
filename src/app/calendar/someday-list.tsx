@@ -102,8 +102,10 @@ export function SomedayList({
       )}
       {items.length === 0 && <p className="cal-muted">Поки порожньо. Сюди — місця, серіали й поїздки, на які ще немає дати.</p>}
       <button type="button" className="cal-fab" onClick={() => setAdding(true)} aria-label="Додати ідею">
-        <span aria-hidden>+</span>
-        <span className="cal-fab-label">Ідея</span>
+        <span className="cal-fab-plus" aria-hidden>+</span>
+        <span className="cal-slide cal-fab-label">
+          <span>Ідея</span>
+        </span>
       </button>
       {adding && <EventSheet today={today} tags={tags} startLater defaultTag={active ?? ""} onClose={() => setAdding(false)} />}
       {scheduling && (
