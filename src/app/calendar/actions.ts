@@ -171,15 +171,6 @@ async function saveSomeday(id: string | null, _prev: FormState, formData: FormDa
   return {};
 }
 
-/** Швидке додавання «Колись» одним рядком. */
-export async function addSomedayQuickAction(formData: FormData): Promise<void> {
-  await requireSession();
-  const parsed = calSomedayInput.safeParse({ title: str(formData, "title") });
-  if (!parsed.success) return;
-  await addSomeday(parsed.data);
-  refresh();
-}
-
 export async function deleteSomedayAction(id: string): Promise<void> {
   await requireSession();
   await deleteSomeday(id);

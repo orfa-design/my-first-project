@@ -42,6 +42,7 @@ export function EventSheet({
   event,
   from,
   startLater = false,
+  defaultTag = "",
   onClose,
 }: {
   today: string;
@@ -51,9 +52,11 @@ export function EventSheet({
   from?: CalSomeday;
   /** Відкрити з позначкою «дату призначу пізніше» (редагування запису «Колись»). */
   startLater?: boolean;
+  /** Мітка нового запису (наприклад, обраний фільтр у «Колись»). */
+  defaultTag?: string;
   onClose: () => void;
 }) {
-  const [tag, setTag] = useState(event?.tag ?? from?.tag ?? "");
+  const [tag, setTag] = useState(event?.tag ?? from?.tag ?? defaultTag);
   const [later, setLater] = useState(startLater);
   const [repeats, setRepeats] = useState(Boolean(event?.weekdays));
   const [multiday, setMultiday] = useState(Boolean(event?.end_date));
@@ -91,7 +94,7 @@ export function EventSheet({
 
         <label className="cal-field">
           <span>Що</span>
-          <input name="title" required placeholder="Танці, кіно, лікар…" autoComplete="off" defaultValue={event?.title ?? from?.title} />
+          <input name="title" required placeholder={later ? "Кав'ярня, серіал, поїздка…" : "Танці, кіно, лікар…"} autoComplete="off" defaultValue={event?.title ?? from?.title} />
         </label>
         <div className="cal-field">
           <span>Мітка (необов&apos;язково)</span>

@@ -71,6 +71,12 @@
 /* Кнопка «+ Подія» і форма знизу */
 .cal-fab { position: fixed; z-index: 21; right: max(18px, calc(50vw - 262px)); bottom: calc(22px + env(safe-area-inset-bottom)); border: 0; cursor: pointer;
   background: var(--ink); color: var(--paper); font: inherit; font-weight: 600; font-size: 16px; padding: 14px 20px; border-radius: 99px; box-shadow: 0 8px 20px #0003; }
+/* Плаваюче меню розділів: світле, щоб головною лишалася темна кнопка додавання. */
+.cal-nav { position: fixed; z-index: 21; left: max(18px, calc(50vw - 262px)); bottom: calc(22px + env(safe-area-inset-bottom)); display: flex; padding: 4px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 99px; box-shadow: 0 8px 20px #0002; }
+.cal-nav a { padding: 10px 14px; border-radius: 99px; font-size: 15px; font-weight: 600; line-height: 20px; color: var(--soft); text-decoration: none; }
+.cal-nav a[aria-current] { background: var(--line); color: var(--ink); }
+@media (max-width: 350px) { .cal-nav a { padding-inline: 10px; font-size: 14px; } .cal-fab { padding-inline: 14px; font-size: 14px; } }
 .cal-sheet-backdrop { position: fixed; inset: 0; z-index: 30; background: #2d2a2655; display: flex; align-items: flex-end; justify-content: center; }
 .cal-sheet { width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; background: var(--paper); border-radius: 20px 20px 0 0;
   padding: 16px 18px 0; display: grid; gap: 12px; }
@@ -153,8 +159,14 @@
   background: var(--paper); box-shadow: 0 -10px 14px -10px #2d2a2633; }
 
 /* «Колись» */
-.cal-someday { list-style: none; padding: 0; margin: 0 0 6px; display: grid; gap: 2px; }
-.cal-someday summary { display: flex; gap: 8px; align-items: baseline; padding: 8px 0; cursor: pointer; font-size: 16px; list-style: none; }
+.cal ul.cal-someday { padding: 6px 14px; }
+.cal-someday .cal-who { margin-right: 0; }
+.cal-someday > li + li { border-top: 1px dashed var(--line); }
+.cal-someday-place { flex: 0 0 100%; font-size: 14px; color: var(--soft); overflow-wrap: anywhere; }
+.cal-someday .cal-more { padding-left: 0; }
+.cal-moved { margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: var(--line); font-size: 14px; overflow-wrap: anywhere; }
+.cal-moved a { color: var(--accent); font-weight: 600; }
+.cal-someday summary { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 11px 0; cursor: pointer; font-size: 16px; list-style: none; }
 .cal-someday summary::-webkit-details-marker { display: none; }
 .cal-someday-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cal-someday-chev::after { content: "▸"; color: var(--muted); font-size: 13px; }
@@ -162,7 +174,8 @@
 .cal-someday details[open] > summary .cal-someday-title { font-weight: 600; }
 .cal-someday .cal-actions { align-items: center; }
 .cal-someday .cal-actions form { display: contents; }
-.cal-someday-filter { margin-bottom: 6px; }
+.cal-someday-filter { margin: 14px 0 12px; }
+.cal-someday-filter button { padding: 8px 14px; }
 .cal-btn-small { width: auto; padding: 8px 14px; font-size: 14px; }
 .cal-ongoing summary { cursor: pointer; list-style: none; } .cal-ongoing summary::-webkit-details-marker { display: none; } .cal-ongoing .cal-more { margin-top: 8px; }
 
