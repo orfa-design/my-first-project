@@ -15,8 +15,9 @@ export function AddEvent({ today, tags }: { today: string; tags: CalTag[] }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="cal-fab" onClick={() => setOpen(true)}>
-        + Подія
+      <button type="button" className="cal-fab" onClick={() => setOpen(true)} aria-label="Додати подію">
+        <span aria-hidden>+</span>
+        <span className="cal-fab-label">Подія</span>
       </button>
       {open && <EventSheet today={today} tags={tags} onClose={() => setOpen(false)} />}
     </>
