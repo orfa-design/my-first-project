@@ -72,6 +72,10 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
           <h1>{MONTHS[m - 1]}</h1>
           <Link href={`/finance?m=${shiftMonth(month, 1)}`} aria-label="Наступний місяць" aria-disabled={month >= lastMonth || undefined}>›</Link>
         </div>
+        {/* Вкладки «Операції» немає: пошук по всіх місяцях — звідси. */}
+        <form className="fn-filters" action="/finance/transactions" role="search">
+          <input name="q" placeholder="Пошук: Сільпо, таксі…" type="search" aria-label="Пошук операцій" />
+        </form>
       </header>
 
       {isFuture ? (

@@ -25,7 +25,7 @@ const one = (p: Params, key: string) => {
 
 export default function TransactionsPage({ searchParams }: PageProps<"/finance/transactions">) {
   return (
-    <Shell current="/finance/transactions" searchParams={searchParams}>
+    <Shell current="/finance" searchParams={searchParams}>
       <Suspense fallback={<p className="fn-muted">Завантажую…</p>}>
         <Transactions searchParams={searchParams} />
       </Suspense>
@@ -73,9 +73,8 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/financ
 
   return (
     <>
-      {!allTime && (category || kind) && (
-        <Link href={`/finance?m=${month}`} className="fn-up">‹ Огляд · {MONTHS[m - 1]}</Link>
-      )}
+      {/* Окремої вкладки немає — сюди приходять з огляду, туди й повертаємось. */}
+      <Link href={allTime ? "/finance" : `/finance?m=${month}`} className="fn-up">‹ Огляд{allTime ? "" : ` · ${MONTHS[m - 1]}`}</Link>
       {allTime ? (
         <h1 className="fn-title">{uncategorized ? "Нерозібране" : review ? "Перевірити" : invest ? "Інвестиції" : "Пошук"}</h1>
       ) : (
