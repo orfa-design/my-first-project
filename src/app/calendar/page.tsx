@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
-import { Suspense, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Prose } from "@/components/ui";
-import { SomedayList } from "./someday";
 import {
   buildAgenda,
   dayMonthLabel,
@@ -16,7 +15,7 @@ import {
   type Occurrence,
 } from "@/lib/calendar";
 import { daysBetween } from "@/lib/dates";
-import { listCycles, listEvents, listSomeday, listTags } from "@/lib/data/calendar";
+import { listCycles, listEvents, listTags } from "@/lib/data/calendar";
 import { listLists } from "@/lib/data/lists";
 import { todayKyiv } from "@/lib/dates";
 import type { CalCycle, CalTag } from "@/lib/types";
@@ -32,9 +31,8 @@ import { AddEvent, EditEvent } from "./add-event";
 import { Fold } from "./fold";
 import { NextUp, TodayList } from "./today";
 import { ListOpener, ListsSection, type ListKit } from "./lists";
-import { calText, calTitle } from "./fonts";
 import { PosterUpload } from "./poster-upload";
-import "./calendar.css";
+import { CalendarShell } from "./shell";
 
 // Особистий календар: найближче — з першого погляду. Список по днях, а не сітка тижня.
 // Сторінка накриває загальний макет сайту (як публічні сторінки), бо має власне оформлення «Папір».
@@ -45,20 +43,16 @@ const longDate = new Intl.DateTimeFormat("uk-UA", { weekday: "long", day: "numer
 
 export default function CalendarPage() {
   return (
-    <div className={`cal ${calTitle.variable} ${calText.variable}`}>
-      <main className="cal-wrap">
-        <Suspense fallback={<p className="cal-muted">Завантажую…</p>}>
-          <Calendar />
-        </Suspense>
-      </main>
-    </div>
+    <CalendarShell active="/calendar">
+      <Calendar />
+    </CalendarShell>
   );
 }
 
 async function Calendar() {
   await connection();
   const today = todayKyiv();
-  const [events, lists, cycles, tags, someday] = await Promise.all([listEvents(), listLists(), listCycles(), listTags(), listSomeday()]);
+  const [events, lists, cycles, tags] = await Promise.all([listEvents(), listLists(), listCycles(), listTags()]);
   // Події для прив'язки списків: найближчі спершу; минулі — лише ті, до яких уже прив'язано список (для архіву).
   const linked = new Set(lists.map((l) => l.event_id));
   const lk: ListKit = {
@@ -108,22 +102,6 @@ async function Calendar() {
       </section>
 
       <ListsSection kit={lk} />
-
-      <Fold
-        id="someday"
-        summary={
-          <h2>
-            💭 Колись <small>· {someday.length || "порожньо"}</small>
-          </h2>
-        }
-      >
-        <SomedayList
-          items={someday}
-          tags={tags}
-          today={today}
-          notes={Object.fromEntries(someday.filter((i) => i.note).map((i) => [i.id, <Prose key={i.id}>{i.note ?? ""}</Prose>]))}
-        />
-      </Fold>
 
       <section className="cal-sec">
         <h2>Завтра</h2>
