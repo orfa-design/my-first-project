@@ -2,7 +2,21 @@ import {
   applyRules,
   categorize,
   createCategory,
+  createLimitGroup,
+  createPlanned,
+  deleteLimitGroup,
+  limitTransactions,
+  listLimitGroups,
+  listLimits,
+  setLimitAmount,
+  updateLimitGroup,
   createRecurring,
+  deletePlanned,
+  getPlan,
+  getPlanned,
+  listPlanned,
+  markPlannedPaid,
+  updatePlanned,
   createTag,
   createTransaction,
   deleteCategory,
@@ -29,6 +43,7 @@ import {
   listTags,
   listTransactions,
   markRecurringPaid,
+  undoRecurringPaid,
   mergeCategory,
   moveCategory,
   renameCategory,
@@ -45,7 +60,7 @@ import {
 import { todayKyiv } from "./dates";
 import { monoAccounts, monoConnect, monoSetWebhook, monoSync } from "./mono";
 import { flag, HubError, need, orNotFound, readJson, validate } from "./hub";
-import { FIN_KINDS, finCategoryInput, finRecurringInput, finRecurringPatch, finRuleInput, finTagInput, finTagPatch, finTxInput, finTxPatch } from "./schemas";
+import { FIN_KINDS, finCategoryInput, finLimitAmount, finLimitGroupInput, finLimitGroupPatch, finPlannedInput, finPlannedPatch, finRecurringInput, finRecurringPatch, finRuleInput, finTagInput, finTagPatch, finTxInput, finTxPatch } from "./schemas";
 import type { FinKind } from "./types";
 
 // Команди фінансів: npm run hub -- fin <команда>. Суми у відповідях — у гривнях.
@@ -53,7 +68,8 @@ import type { FinKind } from "./types";
 const HELP = `Фінанси. Використання: npm run hub -- fin <команда>
 Суми — у гривнях (123.45); у базі — копійки. Дати — РРРР-ММ-ДД за київським часом.
 
-  summary [РРРР-ММ]                       Огляд місяця: витрати, доходи, групи категорій, темп, найближчі платежі
+  summary [РРРР-ММ] [--card]              Огляд місяця «за подіями» (квитки на березневу поїздку — у березні: місяць
+                                          мітки з датами або budget_month операції); --card — за датою списання
   accounts                                Рахунки (Mono Чорна, Mono Біла, ПриватБанк, Готівка…)
 
   tx list [--month РРРР-ММ] [--category <категорія>] [--kind ${FIN_KINDS.join("|")}]
@@ -68,6 +84,8 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
                                           у пакеті, тож повторний імпорт тієї самої виписки нічого не дублює.
                                           Виписка Привату (.xlsx): python3 -I scripts/privat-xlsx.py файл.xlsx
   tx get <id> | tx update <id> '<json>' | tx delete <id>
+                                          «За подіями» в інший місяць: tx update <id> '{"budget_month": "2027-03"}'
+                                          ("" — як за міткою чи датою). tx list --month за датою списання; --events — як на огляді
                                           Повернення за конкретну витрату: '{"refund_of": "<id витрати>"}' — бере її категорію
                                           Мітка: '{"tag": "✈️ Мадейра"}' (нова назва — створиться), '{"tag": null}' — зняти
   refunds link [--redo]                   Прив'язати ще не прив'язані повернення до витрат (здогадка, позначає «перевірити»);
@@ -104,12 +122,31 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
   rule add '{"pattern": "моя карта visa signature", "kind": "transfer"}'   … або тип (переказ між своїми тощо)
   rule delete <id> | rule apply           apply — розкласти «Нерозібране» за правилами
 
+  limit [РРРР-ММ] [--card]                Ліміти місяця (типово поточний): усі групи; amount (null — не задано), spent
+                                          (витрати мінус повернення, «за подіями»; --card — за датою списання), prev_* — минулий місяць
+  limit set <група> <РРРР-ММ> <сума>      Сума групи на цей місяць (0 — прибрати); інші місяці не змінюються
+  limit show <група> [РРРР-ММ]            Операції, з яких склалося spent
+  limit groups                            Групи лімітів (постійні, як мітки)
+  limit group add '{"title": "Одяг і косметика", "categories": ["Здоров'я і краса / Косметика", "Одяг і взуття"]}'
+                                          Категорія — лише в одній групі; група категорій — разом із підкатегоріями
+  limit group update <група> '{"title": …, "categories": […], "hidden": true}' | limit group delete <група>
+                                          Зміна складу перераховує й минулі місяці
+  plan [РРРР-ММ]                          «Заплановано» на місяць (типово поточний): разові пункти й регулярні
+                                          платежі, що на нього випадають; left — ще не сплачено, paid — сплачено
+  plan list [РРРР-ММ] | plan get <id>     Лише разові пункти
+  plan add '{"title": "Оренда в Дніпрі", "amount": 3000, "month": "2027-01"}'
+                                          Поля: title, amount, month (РРРР-ММ) або due_date (РРРР-ММ-ДД), category,
+                                          match (текст в описі банку — витрата сама позначить пункт сплаченим), note
+  plan update <id> '<json>' | plan delete <id>
+  plan paid <id> [<id операції>]          Позначити сплаченим | plan unpaid <id> — повернути в заплановане
+
   recurring list | recurring get <id>
   recurring add '<json>'                  Поля: title, amount, category, every_months (1 — щомісяця, 12 — щороку),
                                           next_date, installments_left (розстрочка), match (текст в описі банку,
                                           за яким операція сама позначає платіж сплаченим), note, active
   recurring update <id> '<json>' | recurring delete <id>
   recurring paid <id> [<id операції>]     Позначити сплаченим: наступна дата зсувається
+  recurring unpaid <id>                   Скасувати останню позначку «сплачено»
 
   Monobank (потрібен MONO_TOKEN у змінних середовища сайту):
   mono accounts                           Картки в банку і до яких рахунків сайту прив'язані (без номерів карток)
@@ -121,7 +158,7 @@ const HELP = `Фінанси. Використання: npm run hub -- fin <ко
                                           next_from у відповіді — з якої дати продовжити наступним запитом.`;
 
 /** Копійки → гривні в усьому, що повертаємо (поля сум). */
-const MONEY_KEYS = new Set(["refunded", "invested", "returned", "income_month", "current", "closed_profit", "amount", "total", "prev", "spent", "income", "income_partner", "prev_spent", "avg_per_day", "can_per_day", "recurring_due"]);
+const MONEY_KEYS = new Set(["refunded", "invested", "returned", "income_month", "current", "closed_profit", "amount", "total", "prev", "spent", "income", "income_partner", "prev_spent", "prev_amount", "avg_per_day", "can_per_day", "recurring_due", "left", "paid"]);
 function toUah(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(toUah);
   if (value && typeof value === "object" && !(value instanceof Date)) {
@@ -148,7 +185,7 @@ export async function runFinCommand(args: string[], flags: Record<string, string
 }
 
 async function run(args: string[], flags: Record<string, string | true>, stdin?: string): Promise<unknown> {
-  const [entity, action, a1, a2] = args;
+  const [entity, action, a1, a2, a3] = args;
 
   switch (entity) {
     case undefined:
@@ -156,7 +193,7 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
       return HELP;
 
     case "summary":
-      return getMonthSummary(month(action), todayKyiv());
+      return getMonthSummary(month(action), todayKyiv(), flags.card ? "card" : "events");
 
     case "accounts":
       return listAccounts();
@@ -172,6 +209,8 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
           if (kind && !FIN_KINDS.includes(kind as FinKind)) throw new HubError(`kind: ${FIN_KINDS.join(" | ")}`);
           return listTransactions({
             month: flag(flags, "month") ? month(flag(flags, "month")) : undefined,
+            // Списки — за датою списання (як у банку); --events — як на огляді «За подіями».
+            basis: flags.events ? "events" : "card",
             categoryId: category ? (await resolveCategory(category)).id : undefined,
             kind: kind as FinKind | undefined,
             q: flag(flags, "q"),
@@ -350,6 +389,61 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
       }
       break;
 
+    case "limit": {
+      const basis = flags.card ? "card" : "events";
+      switch (action) {
+        case undefined:
+          return listLimits(month(undefined), basis);
+        case "set": {
+          // limit set <група> <РРРР-ММ> <сума | 0 — прибрати>
+          const parsed = finLimitAmount.safeParse(a3 === undefined || a3 === "" || a3 === "0" ? "" : a3);
+          if (!parsed.success) throw new HubError(parsed.error.issues[0].message);
+          return setLimitAmount(need(a1, "група"), month(need(a2, "місяць")), parsed.data);
+        }
+        case "show":
+          return limitTransactions(need(a1, "група"), month(a2), basis);
+        case "groups":
+          return listLimitGroups();
+        case "group":
+          switch (a1) {
+            case "add":
+              return createLimitGroup(validate(finLimitGroupInput, readJson(a2, stdin)));
+            case "update":
+              return updateLimitGroup(need(a2, "група"), validate(finLimitGroupPatch, readJson(a3, stdin)));
+            case "delete":
+              return deleteLimitGroup(need(a2, "група"));
+          }
+          break;
+        default:
+          if (/^\d{4}-\d{2}$/.test(action)) return listLimits(action, basis);
+      }
+      break;
+    }
+
+    case "plan":
+      switch (action) {
+        case undefined:
+          return getPlan(month(undefined), todayKyiv());
+        case "list":
+          return listPlanned(a1 === undefined ? undefined : month(a1));
+        case "get":
+          return orNotFound(await getPlanned(need(a1, "id")), "Запланований пункт");
+        case "add":
+          return createPlanned(validate(finPlannedInput, readJson(a1, stdin)));
+        case "update":
+          return orNotFound(await updatePlanned(need(a1, "id"), validate(finPlannedPatch, readJson(a2, stdin))), "Запланований пункт");
+        case "delete":
+          await deletePlanned(need(a1, "id"));
+          return { deleted: a1 };
+        case "paid":
+          return orNotFound(await markPlannedPaid(need(a1, "id"), true, a2), "Запланований пункт");
+        case "unpaid":
+          return orNotFound(await markPlannedPaid(need(a1, "id"), false), "Запланований пункт");
+        default:
+          if (/^\d{4}-\d{2}$/.test(action)) return getPlan(action, todayKyiv());
+      }
+      break;
+
     case "recurring":
       switch (action) {
         case "list":
@@ -365,6 +459,8 @@ async function run(args: string[], flags: Record<string, string | true>, stdin?:
           return { deleted: a1 };
         case "paid":
           return orNotFound(await markRecurringPaid(need(a1, "id"), a2), "Регулярний платіж");
+        case "unpaid":
+          return orNotFound(await undoRecurringPaid(need(a1, "id")), "Регулярний платіж");
       }
       break;
   }

@@ -7,7 +7,13 @@ import { requireSession } from "@/lib/auth";
 import {
   applyRules,
   createCategory,
+  createLimitGroup,
+  createPlanned,
+  deleteLimitGroup,
+  setLimitAmount,
+  updateLimitGroup,
   createRecurring,
+  deletePlanned,
   createTag,
   createTransaction,
   deleteCategory,
@@ -15,7 +21,9 @@ import {
   deleteTag,
   deleteTransaction,
   FinRefError,
+  markPlannedPaid,
   markRecurringPaid,
+  undoRecurringPaid,
   moveCategory,
   refundTargets,
   renameCategory,
@@ -26,7 +34,7 @@ import {
   updateTransaction,
 } from "@/lib/data/finance";
 import type { FormState } from "@/lib/form";
-import { finCategoryInput, finRecurringInput, finTagInput, finTagPatch, finTxInput, finTxPatch, firstIssue } from "@/lib/schemas";
+import { finCategoryInput, finLimitAmount, finLimitGroupInput, finLimitGroupPatch, finPlannedInput, finRecurringInput, finTagInput, finTagPatch, finTxInput, finTxPatch, firstIssue } from "@/lib/schemas";
 
 const str = (formData: FormData, key: string) => {
   const v = formData.get(key);
@@ -50,6 +58,13 @@ export async function setViewAction(formData: FormData): Promise<void> {
   await requireSession();
   const view = formData.get("view") === "list" ? "list" : "groups";
   (await cookies()).set("fn_view", view, { path: "/finance", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
+}
+
+/** Як рахувати місяць: «events» — за подіями (типово), «card» — за датою списання. Cookie на рік. */
+export async function setBasisAction(formData: FormData): Promise<void> {
+  await requireSession();
+  const basis = formData.get("basis") === "card" ? "card" : "events";
+  (await cookies()).set("fn_basis", basis, { path: "/finance", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
 }
 
 /** Операція з форми «+» (готівка чи будь-що вручну). */
@@ -94,6 +109,7 @@ export async function updateTxAction(id: string, _prev: FormState, formData: For
     // Нову прив'язку без своєї мітки — мітку бере з витрати.
     ...(formData.has("tag") && !(relinked && refundOf && !str(formData, "tag")) ? { tag: str(formData, "tag") } : {}),
     needs_review: false,
+    ...(formData.has("budget_month") ? { budget_month: str(formData, "budget_month") } : {}),
     ...(linkField ? { refund_of: refundOf } : {}),
   });
   if (!parsed.success) return { error: firstIssue(parsed.error) };
@@ -154,6 +170,12 @@ export async function deleteRecurringAction(id: string): Promise<void> {
 export async function paidRecurringAction(id: string): Promise<void> {
   await requireSession();
   await markRecurringPaid(id);
+  refresh();
+}
+
+export async function unpaidRecurringAction(id: string): Promise<void> {
+  await requireSession();
+  await undoRecurringPaid(id);
   refresh();
 }
 
@@ -226,4 +248,80 @@ export async function markTagAction(id: string): Promise<void> {
   await requireSession();
   await tagTransactions(id);
   refresh();
+}
+
+// «Заплановано».
+
+export async function addPlanAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const parsed = finPlannedInput.safeParse({
+    title: str(formData, "title"),
+    amount: str(formData, "amount"),
+    month: str(formData, "month") || null,
+    due_date: str(formData, "due_date"),
+    category: str(formData, "category"),
+    match: str(formData, "match"),
+    note: str(formData, "note"),
+  });
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return guarded(async () => {
+    await createPlanned(parsed.data);
+  });
+}
+
+export async function planPaidAction(id: string, paid: boolean): Promise<void> {
+  await requireSession();
+  await markPlannedPaid(id, paid);
+  refresh();
+}
+
+export async function deletePlanAction(id: string): Promise<void> {
+  await requireSession();
+  await deletePlanned(id);
+  refresh();
+}
+
+// Ліміти: групи (постійні) і сума на місяць.
+
+const checkedCategories = (formData: FormData) =>
+  formData.getAll("category").filter((v): v is string => typeof v === "string" && v !== "");
+
+export async function addLimitGroupAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const parsed = finLimitGroupInput.safeParse({ title: str(formData, "title"), categories: checkedCategories(formData) });
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return guarded(async () => {
+    await createLimitGroup(parsed.data);
+  });
+}
+
+export async function editLimitGroupAction(id: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const parsed = finLimitGroupPatch.safeParse({ title: str(formData, "title"), categories: checkedCategories(formData) });
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return guarded(async () => {
+    await updateLimitGroup(id, parsed.data);
+  });
+}
+
+export async function hideLimitGroupAction(id: string, hidden: boolean): Promise<void> {
+  await requireSession();
+  await updateLimitGroup(id, { hidden });
+  refresh();
+}
+
+export async function deleteLimitGroupAction(id: string): Promise<void> {
+  await requireSession();
+  await deleteLimitGroup(id);
+  refresh();
+}
+
+/** Сума групи на місяць; порожнє поле — цього місяця без ліміту. */
+export async function setLimitAction(id: string, month: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const parsed = finLimitAmount.safeParse(str(formData, "amount").trim());
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return guarded(async () => {
+    await setLimitAmount(id, month, parsed.data);
+  });
 }

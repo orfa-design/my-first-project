@@ -1,0 +1,4 @@
+-- «Заплановано»: разові майбутні витрати на конкретний місяць (оренда в поїздці, внесок за навчання, подарунок).
+-- Регулярні платежі живуть у fin_recurring; тут — лише разові. Сплачено — коли прийшла операція (tx_id) або позначено вручну.
+create table if not exists fin_planned (id uuid primary key default gen_random_uuid(), title text not null, amount bigint not null check (amount > 0), month date not null check (extract(day from month) = 1), due_date date, category_id uuid references fin_categories(id) on delete set null, match text, note text, paid boolean not null default false, tx_id uuid references fin_transactions(id) on delete set null, created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+create index if not exists fin_planned_month_idx on fin_planned (month);

@@ -170,3 +170,61 @@
 .fn-pos { margin-top: 10px; }
 .fn-pos b.plus { color: var(--lime); }
 .fn-pos b.minus { color: var(--coral); }
+
+/* «Заплановано» */
+.fn-plan-m { margin-bottom: 4px; }
+.fn-plan-m > summary { list-style: none; cursor: pointer; }
+.fn-plan-m > summary::-webkit-details-marker { display: none; }
+.fn-plan-m > summary b::after { content: " ▾"; font-size: 11px; color: var(--dim); }
+.fn-plan-m[open] > summary b::after { content: " ▴"; }
+.fn-plan-m > ul { padding-left: 8px; }
+.fn-plan-paid .n, .fn-plan-paid b { color: var(--dim); text-decoration: line-through; }
+.fn-plan-acts { padding: 8px 0 12px 48px; }
+.fn-plan-add > summary { list-style: none; cursor: pointer; display: inline-block; margin-top: 10px; font-size: 13px; color: var(--lime); }
+.fn-plan-add > summary::-webkit-details-marker { display: none; }
+.fn-hero-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+
+/* Ліміти */
+.fn-lims { display: grid; gap: 12px; margin-top: 14px; }
+.fn-lim { background: var(--card); border-radius: 16px; padding: 14px; }
+.fn-lim-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.fn-lim-head .n { display: flex; flex-direction: column; min-width: 0; }
+.fn-lim-head .n b { font-size: 16px; }
+.fn-lim-head .n small { font-size: 12px; color: var(--muted); }
+.fn-lim-sum { border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; font-size: 16px; cursor: pointer; white-space: nowrap; padding: 0; }
+.fn-lim-sum span { color: var(--dim); font-weight: 400; font-size: 13px; }
+.fn-lim-edit { display: flex; gap: 6px; align-items: center; }
+.fn-lim-edit input { width: 96px; background: #121212; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); padding: 8px; font: inherit; }
+.fn-lim-edit .fn-btn { padding: 8px 10px; }
+.fn-lim .fn-bar span { background: var(--lime); }
+.fn-lim .fn-bar span.warn { background: #ffd36b; }
+.fn-lim .fn-bar span.over { background: var(--coral); }
+.fn-lim-foot { display: flex; justify-content: space-between; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.fn-lim-foot b { color: var(--lime); }
+.fn-lim-foot b.warn { color: #ffd36b; }
+.fn-lim-foot b.over { color: var(--coral); }
+.fn-lim-more { margin-top: 8px; }
+.fn-lim-more > summary { font-size: 13px; color: var(--muted); cursor: pointer; }
+.fn-lim-txs li { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 6px 0; border-bottom: 1px solid #22221f; }
+.fn-lim-txs li span { display: flex; flex-direction: column; min-width: 0; }
+.fn-lim-txs li small { color: var(--dim); font-size: 11px; }
+.fn-lim-txs li b.in { color: var(--lime); }
+.fn-lim-total { margin-top: 14px; }
+.fn-lim-empty { margin-top: 14px; display: grid; gap: 10px; justify-items: start; }
+.fn-lim.unset { background: transparent; border: 1px dashed var(--line); }
+.fn-lim-editor { display: grid; gap: 8px; margin-top: 10px; }
+.fn-lim-hints { display: flex; flex-wrap: wrap; gap: 6px; }
+.fn-lim-hints .fn-chip { font-size: 13px; }
+.fn-lim-gs { display: grid; gap: 8px; margin-top: 14px; }
+.fn-lim-g { background: var(--card); border-radius: 14px; padding: 12px 14px; }
+.fn-lim-g > summary { display: flex; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
+.fn-lim-g > summary::-webkit-details-marker { display: none; }
+.fn-lim-g .n { display: flex; flex-direction: column; min-width: 0; }
+.fn-lim-g .n small { font-size: 12px; color: var(--muted); }
+.fn-lim-cats .taken { opacity: 0.45; }
+.fn-lim-hidden { margin-top: 18px; }
+.fn-lim-hidden > summary { color: var(--muted); cursor: pointer; }
+.fn-lim-cats { border: 0; padding: 0; display: grid; gap: 8px; }
+.fn-lim-cats legend { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.fn-lim-group { display: grid; gap: 4px; }
+.fn-lim-group .sub { padding-left: 26px; color: var(--muted); }

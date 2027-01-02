@@ -247,6 +247,10 @@ export type FinTransaction = {
   invest: "in" | "out" | null;
   /** Інвестиційна позиція (облігація), до якої належить: купівля, купон чи погашення. */
   investment_id: string | null;
+  /** Віднесено вручну до місяця бюджету (РРРР-ММ) або null. */
+  budget_month: string | null;
+  /** Місяць початку мітки з датами (РРРР-ММ) — туди операція йде «за подіями», якщо budget_month не задано. */
+  tag_month: string | null;
 };
 
 export type FinTag = {
@@ -262,6 +266,68 @@ export type FinTag = {
 };
 
 export type FinRule = { id: string; pattern: string; category_id: string | null; category: string | null; kind: FinKind | null };
+
+/** Разова запланована витрата (місяць — РРРР-ММ). */
+export type FinPlanned = {
+  id: string;
+  title: string;
+  amount: number;
+  month: string;
+  due_date: string | null;
+  category_id: string | null;
+  category: string | null;
+  match: string | null;
+  note: string | null;
+  paid: boolean;
+  tx_id: string | null;
+};
+
+/** Рядок блоку «Заплановано»: разовий план або регулярний платіж, що випадає на місяць. */
+export type FinPlanItem = {
+  source: "planned" | "recurring";
+  /** id плану чи регулярного платежу. */
+  id: string;
+  title: string;
+  amount: number;
+  date: string | null;
+  category: string | null;
+  paid: boolean;
+  overdue: boolean;
+  /** Цей рядок можна позначити сплаченим / скасувати позначку (у регулярного — лише найближчий період чи останній сплачений). */
+  toggle: boolean;
+};
+
+export type FinPlan = {
+  month: string;
+  items: FinPlanItem[];
+  /** Ще не сплачено. */
+  left: number;
+  paid: number;
+};
+
+/** Ліміт місяця з підрахунком: витрачено (витрати мінус повернення) у його категоріях. */
+/** Група лімітів — постійна, як мітка: назва й категорії (група категорій — разом із підкатегоріями). */
+export type FinLimitGroup = {
+  id: string;
+  title: string;
+  category_ids: string[];
+  /** Назви категорій («Краса», «Одяг / Взуття»). */
+  categories: string[];
+  hidden: boolean;
+  /** У скількох місяцях задано суму. */
+  months: number;
+};
+
+/** Група лімітів у конкретному місяці. */
+export type FinLimit = FinLimitGroup & {
+  month: string;
+  /** Сума на цей місяць; null — не задано (тоді лише «витрачено»). */
+  amount: number | null;
+  spent: number;
+  /** Попередній місяць — підказки для нової суми. */
+  prev_amount: number | null;
+  prev_spent: number;
+};
 
 export type FinRecurring = {
   id: string;

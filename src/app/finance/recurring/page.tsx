@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { listAccounts, listCategories, listRecurring } from "@/lib/data/finance";
+import { addMonths, listAccounts, listCategories, listRecurring } from "@/lib/data/finance";
 import { todayKyiv } from "@/lib/dates";
 import { uah, uahInput } from "@/lib/money";
 import type { FinCategory, FinRecurring } from "@/lib/types";
@@ -97,7 +97,10 @@ function RecurringRow({ r, today, categories }: { r: FinRecurring; today: string
         <div className="fn-edit">
           {r.active && (
             <form action={paidRecurringAction.bind(null, r.id)} style={{ marginBottom: 12 }}>
-              <button className="fn-btn">Сплачено — на наступний період</button>
+              <button className="fn-btn">✓ Сплачено за {dayMonth.format(new Date(`${r.next_date}T00:00:00Z`))}</button>
+              <small className="fn-hint" style={{ display: "block", marginTop: 6 }}>
+                Наступна дата стане {dayMonth.format(new Date(`${addMonths(r.next_date, r.every_months)}T00:00:00Z`))}. Скасувати — в «Заплановано» на огляді.
+              </small>
             </form>
           )}
           <RecurringForm r={r} categories={categories} today={today} />

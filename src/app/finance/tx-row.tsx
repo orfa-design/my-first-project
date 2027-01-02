@@ -36,6 +36,8 @@ export function TxDayList({ txs, patterns }: { txs: FinTransaction[]; patterns: 
  * Категорія за місяць: кнопки «група · підкатегорії» з сумами і список операцій.
  * Усі операції групи вже на сторінці, тож перемикання — миттєве, без запиту до сервера.
  */
+const OWN = "own";
+
 export function GroupBrowser({ txs, patterns, group, subs, initial }: {
   txs: FinTransaction[];
   patterns: Record<string, string>;
@@ -43,8 +45,18 @@ export function GroupBrowser({ txs, patterns, group, subs, initial }: {
   subs: { id: string; name: string }[];
   initial: string;
 }) {
-  const [sel, setSel] = useState(initial);
-  const shown = useMemo(() => (sel === group.id ? txs : txs.filter((t) => t.category_id === sel)), [sel, group.id, txs]);
+  // Невідомий вибір (категорію перенесли чи видалили) — уся група, а не порожній список.
+  const [sel, setSel] = useState(initial === group.id || subs.some((x) => x.id === initial) ? initial : group.id);
+  // OWN — лише записане просто на групу, без підкатегорії.
+  const shown = useMemo(
+    () => (sel === group.id ? txs : txs.filter((t) => t.category_id === (sel === OWN ? group.id : sel))),
+    [sel, group.id, txs],
+  );
+  // Вибрана кнопка може бути за краєм екрана — прокрутити до неї.
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    nav.current?.querySelector(".fn-chip.on")?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [sel]);
   const pick = (id: string) => {
     setSel(id);
     const url = new URL(window.location.href);
@@ -54,7 +66,7 @@ export function GroupBrowser({ txs, patterns, group, subs, initial }: {
   const own = net(txs.filter((t) => t.category_id === group.id));
   return (
     <>
-      <nav className="fn-subnav" aria-label="Підкатегорії">
+      <nav ref={nav} className="fn-subnav" aria-label="Підкатегорії">
         <button type="button" onClick={() => pick(group.id)} className={`fn-chip${sel === group.id ? " on" : ""}`}>
           {group.name} <b>{uah(net(txs))}</b>
         </button>
@@ -67,7 +79,11 @@ export function GroupBrowser({ txs, patterns, group, subs, initial }: {
             </button>
           );
         })}
-        {own !== 0 && <span className="fn-chip fn-chip-note">без підкатегорії · {uah(own)}</span>}
+        {own !== 0 && (
+          <button type="button" onClick={() => setSel(OWN)} className={`fn-chip${sel === OWN ? " on" : ""}`}>
+            Без підкатегорії <b>{uah(own)}</b>
+          </button>
+        )}
       </nav>
       {shown.length === 0 ? (
         <p className="fn-empty" style={{ marginTop: 16 }}>Операцій не знайдено.</p>
@@ -105,6 +121,18 @@ export function TxCategories({ categories, tags = [], children }: { categories: 
   );
 }
 
+const MONTHS_OF = ["січень", "лютий", "березень", "квітень", "травень", "червень", "липень", "серпень", "вересень", "жовтень", "листопад", "грудень"];
+function monthLabel(m: string): string {
+  return `${MONTHS_OF[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+}
+
+/** Місяць «за подіями», якщо він не той, що місяць списання (витрати й повернення). */
+function budgetElsewhere(tx: FinTransaction): string | null {
+  if (tx.kind !== "expense" && tx.kind !== "refund") return null;
+  const m = tx.budget_month ?? tx.tag_month;
+  return m && m !== tx.occurred_on.slice(0, 7) ? m : null;
+}
+
 /** Рядок операції. Форма редагування з'являється лише відкритою — так сторінка з сотнями операцій лишається легкою. */
 function TxRow({ tx, pattern }: { tx: FinTransaction; pattern: string }) {
   const [open, setOpen] = useState(false);
@@ -117,6 +145,7 @@ function TxRow({ tx, pattern }: { tx: FinTransaction; pattern: string }) {
     tx.from_partner ? "від чоловіка" : null,
     tx.kind === "refund" && tx.refund_of ? "за витрату" : null,
     tx.kind === "expense" && tx.refunded > 0 ? `повернули ${uah(tx.refunded, { exact: true })} → твоя частка ${uah(tx.amount - tx.refunded, { exact: true })}` : null,
+    budgetElsewhere(tx) ? `у бюджеті: ${monthLabel(budgetElsewhere(tx)!)}` : null,
     tx.account,
     tx.occurred_time,
   ].filter(Boolean);
@@ -185,6 +214,16 @@ function TxEdit({ tx, pattern, needsCategory, onCancel }: {
               <input name="note" defaultValue={tx.note ?? ""} />
             </label>
             <TagField value={tx.tag} tags={tags} />
+            {(tx.kind === "expense" || tx.kind === "refund") && (
+              <label>
+                Віднести до місяця
+                <input type="month" name="budget_month" defaultValue={tx.budget_month ?? ""} />
+                <small className="fn-hint">
+                  Для огляду «За подіями»: напр. квитки, куплені зараз на поїздку в березні.
+                  {tx.tag_month && !tx.budget_month ? ` Зараз — ${monthLabel(tx.tag_month)}, за міткою.` : " Порожньо — як за міткою з датами чи за датою операції."}
+                </small>
+              </label>
+            )}
             {(tx.kind === "transfer" || tx.kind === "expense" || tx.kind === "income") && (
               <label>
                 Інвестиції
