@@ -8,6 +8,7 @@ import { todayKyiv } from "@/lib/dates";
 import { uah } from "@/lib/money";
 import { setLimitAction } from "../actions";
 import { AddTx, Shell } from "../ui";
+import { BasisToggle } from "../basis-toggle";
 import { LimitCard } from "./limit-card";
 import { MONTHS, MONTHS_AT, MONTHS_OF } from "./months";
 
@@ -47,7 +48,10 @@ async function Limits({ searchParams }: { searchParams: PageProps<"/finance/limi
   return (
     <>
       <header>
-        <div className="fn-kicker">Ліміти{y !== Number(thisMonth.slice(0, 4)) ? ` · ${y}` : ""}</div>
+        <div className="fn-hero-top">
+          <div className="fn-kicker">Ліміти{y !== Number(thisMonth.slice(0, 4)) ? ` · ${y}` : ""}</div>
+          <BasisToggle basis={basis} />
+        </div>
         <div className="fn-month">
           <Link href={`/finance/limits?m=${shiftMonth(month, -1)}`} aria-label="Попередній місяць">‹</Link>
           <h1>{MONTHS[m - 1]}</h1>

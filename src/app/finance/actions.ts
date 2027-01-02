@@ -254,6 +254,22 @@ export async function markTagAction(id: string): Promise<void> {
 
 export async function addPlanAction(_prev: FormState, formData: FormData): Promise<FormState> {
   await requireSession();
+  // «Щомісяця» — це регулярний платіж: перша оплата — указана дата, далі того ж числа.
+  if (str(formData, "repeat") === "monthly") {
+    const next = str(formData, "due_date");
+    if (!next) return { error: "Для щомісячного платежу вкажи дату першої оплати" };
+    const rec = finRecurringInput.safeParse({
+      title: str(formData, "title"),
+      amount: str(formData, "amount"),
+      category: str(formData, "category"),
+      next_date: next,
+      match: str(formData, "match"),
+    });
+    if (!rec.success) return { error: firstIssue(rec.error) };
+    return guarded(async () => {
+      await createRecurring(rec.data);
+    });
+  }
   const parsed = finPlannedInput.safeParse({
     title: str(formData, "title"),
     amount: str(formData, "amount"),

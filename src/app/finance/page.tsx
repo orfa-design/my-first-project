@@ -6,7 +6,8 @@ import { Suspense } from "react";
 import { getMonthSummary, getPlans, investSummary, listAccounts, listInvestments, listCategories, listTransactions, shiftMonth } from "@/lib/data/finance";
 import { todayKyiv } from "@/lib/dates";
 import { uah } from "@/lib/money";
-import { setBasisAction, setViewAction } from "./actions";
+import { setViewAction } from "./actions";
+import { BasisToggle } from "./basis-toggle";
 import { PlanSection } from "./plan";
 import { TxDays } from "./tx-list";
 import { AddTx, Shell } from "./ui";
@@ -66,12 +67,19 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
   return (
     <>
       <header>
-        <div className="fn-kicker">Фінанси{y !== Number(thisMonth.slice(0, 4)) ? ` · ${y}` : ""}</div>
+        <div className="fn-hero-top">
+          <div className="fn-kicker">Фінанси{y !== Number(thisMonth.slice(0, 4)) ? ` · ${y}` : ""}</div>
+          {!isFuture && <BasisToggle basis={basis} />}
+        </div>
         <div className="fn-month">
           <Link href={`/finance?m=${shiftMonth(month, -1)}`} aria-label="Попередній місяць">‹</Link>
           <h1>{MONTHS[m - 1]}</h1>
           <Link href={`/finance?m=${shiftMonth(month, 1)}`} aria-label="Наступний місяць" aria-disabled={month >= lastMonth || undefined}>›</Link>
         </div>
+        {/* Вкладки «Операції» немає: пошук по всіх місяцях — звідси. */}
+        <form className="fn-filters" action="/finance/transactions" role="search">
+          <input name="q" placeholder="Пошук: Сільпо, таксі…" type="search" aria-label="Пошук операцій" />
+        </form>
       </header>
 
       {isFuture ? (
@@ -89,13 +97,7 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/finance">[
       <>
 
       <section className="fn-hero">
-        <div className="fn-hero-top">
-          <div className="fn-lbl">Витрачено</div>
-          <form action={setBasisAction} className="fn-view" aria-label="Як рахувати місяць">
-            <button name="basis" value="events" aria-pressed={basis === "events"}>За подіями</button>
-            <button name="basis" value="card" aria-pressed={basis === "card"}>За карткою</button>
-          </form>
-        </div>
+        <div className="fn-lbl">Витрачено</div>
         <div className="fn-big">{uah(s.spent).replace(" ₴", "")} <small>₴</small></div>
         <div className="fn-inc">
           {planLeft > 0 && (
